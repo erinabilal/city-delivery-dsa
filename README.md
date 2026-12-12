@@ -79,13 +79,13 @@ The page on GitHub does not include `web/delivery.js`. That file is the simulati
    cd city-delivery-dsa
    ```
 
-2. On Windows, install Ubuntu with `wsl --install -d Ubuntu` if you do not already have it, open Ubuntu, and go to the clone. A path with spaces needs quotes. For a clone on the Windows desktop of user Bilal that would look like:
+2. On Windows, install Ubuntu with `wsl --install -d Ubuntu` if you do not already have it, then open Ubuntu. A clone made in PowerShell sits on the Windows drive, which Ubuntu sees under `/mnt/c/`. Quote the path if it contains spaces:
 
    ```bash
-   cd "/mnt/c/Users/Bilal/Documents/erina project/dsa project"
+   cd "/mnt/c/Users/YOUR-NAME/city-delivery-dsa"
    ```
 
-   Use the path where you actually cloned the repository.
+   Replace `YOUR-NAME` with your Windows user name, and use the folder where you actually cloned the repository. If you cloned inside Ubuntu's home directory, `cd city-delivery-dsa` is enough.
 
 3. Check the compiler with `g++ --version`, then download CMake, doctest, and Emscripten into this folder:
 

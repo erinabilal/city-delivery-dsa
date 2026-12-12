@@ -11,11 +11,13 @@ The published page is https://erinabilal.github.io/city-delivery-dsa/. Use this 
 
 CMake, doctest, and Emscripten are downloaded into `.tools/` inside the project. They are not installed on the rest of the computer, and they are not stored in git.
 
-Windows builds go through Ubuntu on WSL. Open Ubuntu, then `cd` to the project. Quote the path if it contains spaces:
+Windows builds go through Ubuntu on WSL. Open Ubuntu, then `cd` into the clone. A folder on the Windows drive is under `/mnt/c/`. Quote the path if it contains spaces:
 
 ```bash
-cd "/mnt/c/Users/Bilal/Documents/erina project/dsa project"
+cd "/mnt/c/Users/YOUR-NAME/city-delivery-dsa"
 ```
+
+Replace `YOUR-NAME` with your Windows user name. If you cloned inside Ubuntu's home directory, `cd city-delivery-dsa` is enough.
 
 ## Clone
 
@@ -55,14 +57,13 @@ http://127.0.0.1:8765/web/
 
 Click **Load demo**. A guide to every button is in `docs/website.md`. A short demo using the sample files is in `docs/demo.md`.
 
-On Windows, if you would rather start the server from PowerShell after the WSL build has finished:
+On Windows, you can start that same server from PowerShell after the WSL build has finished. Open PowerShell in the project folder and run:
 
 ```powershell
-cd "C:\Users\Bilal\Documents\erina project\dsa project"
 python -m http.server 8765 --bind 127.0.0.1
 ```
 
-Use the folder where the project actually sits. If the command says the port is already in use, a server from last time is still running. Open the same address, or stop that server and start it again.
+If the command says the port is already in use, a server from last time is still running. Open the same address, or stop that server and start it again.
 
 ## Stop the page
 
