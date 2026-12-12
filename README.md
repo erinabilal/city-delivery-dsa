@@ -4,17 +4,7 @@ A C++17 simulation of package delivery across a city. Customers place orders, tr
 
 The routing and the simulation live in C++. The console program and the web page only collect input and show the result. Nothing is stored on a server. The city, the orders, and the trucks stay in memory.
 
-Live site: `https://<your-github-user>.github.io/<your-repo>/`
-
-That address is a placeholder. The page is not published until you push this folder and turn on GitHub Pages. The steps are at the end of this file.
-
-![Dispatch desk, light theme](docs/screenshots/desk-light.png)
-
-*Placeholder. Save a screenshot of the light desk here.*
-
-![Dispatch desk, dark theme](docs/screenshots/desk-dark.png)
-
-*Placeholder. Save a screenshot of the dark desk here.*
+Live site: https://erinabilal.github.io/city-delivery-dsa/
 
 ## Features
 
@@ -37,8 +27,8 @@ That address is a placeholder. The page is not published until you push this fol
 | `tests/` | doctest tests, including closures, route comparison, and one full delivery. |
 | `bench/` | Release timing program. Results are written to `bench/results.csv`. |
 | `tools/` | Seeded generator for maps and orders. |
-| `data/` | The 10-corner demo map and five demo orders. |
-| `docs/` | Design report, demo script, and viva notes. |
+| `data/` | Sample maps and orders. |
+| `docs/` | How to run the program, the website tutorial, sample demos, and the design report. |
 | `third_party/doctest/` | Vendored doctest 2.5.3 header. |
 | `bootstrap/` | Scripts that download CMake, doctest, and Emscripten into this folder. |
 | `.github/workflows/ci.yml` | Native tests, WebAssembly build, and a Pages deploy that runs only after those pass. |
@@ -53,7 +43,7 @@ id x y name
 u v time
 ```
 
-`N` is the number of corners and `M` is the number of undirected roads. Corner ids are `0` through `N - 1`. The depot in the demo is corner 0. Each road line is two corner ids and a travel time in minutes. The road can be travelled either way.
+`N` is the number of corners and `M` is the number of undirected roads. Corner ids are `0` through `N - 1`. The depot in the samples is corner 0. Each road line is two corner ids and a travel time in minutes. The road can be travelled either way.
 
 An order file is one package per line, with no header:
 
@@ -63,151 +53,78 @@ sender,recipient,weight,priority,destination
 
 `priority` above 0 means express. `destination` is a corner id. Names may contain spaces, but not commas.
 
-The demo files are `data/demo_map.txt` and `data/demo_orders.txt`. Copies used by the page are `web/demo_map.txt` and `web/demo_orders.txt`.
-
 ## Requirements
 
-- A C++17 compiler already on the machine (`g++` 9 or newer, or `clang`).
-- CMake 3.20 or newer. Locally this is the official Linux binary under `.tools/cmake/`.
-- The doctest header at `third_party/doctest/doctest.h`.
-- For the page, Emscripten 4.0.11 under `.tools/emsdk/`, and a browser.
+To open the live site you only need a browser.
 
-Tools downloaded by the bootstrap scripts stay inside this project. `.tools/` is gitignored. The system package manager is not used for those tools.
+To clone the project and run it on your own machine you need:
 
-## Fetch CMake and doctest
+- Git.
+- Python 3, so you can serve the page. Opening the HTML file directly will not load the demo.
+- A C++17 compiler already installed (`g++` 9 or newer, or `clang`) and `make`. The project does not install a compiler for you.
+- CMake 3.20 or newer. The script below downloads a Linux copy into `.tools/cmake/` inside this folder.
+- Emscripten 4.0.11, downloaded into `.tools/emsdk/` by the second script, if you want the web page. The console program does not need it.
+- The doctest header at `third_party/doctest/doctest.h`, downloaded by the first script. It is only used to build the tests.
 
-From the project directory, in Linux or in Ubuntu on WSL:
+On Windows, use Ubuntu under WSL for the build. The downloaded tools are Linux programs and stay inside the project folder. `.tools/` is not part of the git repository.
 
-```bash
-bash bootstrap/fetch-local-tools.sh
-```
+## Clone and run it on your machine
 
-The script downloads two pinned archives and checks their SHA-256 sums:
+The page on GitHub does not include `web/delivery.js`. That file is the simulation, and a local copy has to be built once.
 
-- CMake 4.5.1 Linux x86_64, unpacked to `.tools/cmake/`
-- doctest 2.5.3, with `doctest.h` extracted to `third_party/doctest/doctest.h`
+1. Clone the repository and enter it:
 
-doctest is MIT licensed. The notice stays inside the header. Commit that header with the project. Leave `.tools/` untracked.
-
-## Native build
-
-`g++` and `make` need to be available already (`g++ --version`). Then:
-
-```bash
-.tools/cmake/bin/cmake -S . -B build -DCMAKE_BUILD_TYPE=Debug
-.tools/cmake/bin/cmake --build build --parallel
-.tools/cmake/bin/ctest --test-dir build --output-on-failure
-```
-
-The test binary is `build/tests/delivery_tests`. The console program is `build/cli/delivery_cli`. The generator is `build/tools/generate_city`.
-
-AddressSanitizer and UndefinedBehaviorSanitizer use a separate directory:
-
-```bash
-.tools/cmake/bin/cmake -S . -B build-san -DCMAKE_BUILD_TYPE=Debug -DDELIVERY_SANITIZE=ON
-.tools/cmake/bin/cmake --build build-san --parallel
-./build-san/tests/delivery_tests
-```
-
-An optimised benchmark writes `bench/results.csv` and `bench/results.md`:
-
-```bash
-.tools/cmake/bin/cmake -S . -B build-release -DCMAKE_BUILD_TYPE=Release
-.tools/cmake/bin/cmake --build build-release --parallel
-./build-release/bench/delivery_bench
-```
-
-## Windows (WSL)
-
-Use Ubuntu under WSL. The build commands are the Linux commands above. They run inside WSL, and the downloaded files still land in this project folder.
-
-1. Install WSL with Ubuntu if this PC does not have it yet. In PowerShell:
-
-   ```powershell
-   wsl --install -d Ubuntu
+   ```bash
+   git clone https://github.com/erinabilal/city-delivery-dsa.git
+   cd city-delivery-dsa
    ```
 
-   Restart if Windows asks you to, then create the Linux user.
-
-2. Open Ubuntu (Start menu, or `wsl` from PowerShell).
-
-3. Go to this project. A path with spaces needs quotes:
+2. On Windows, install Ubuntu with `wsl --install -d Ubuntu` if you do not already have it, open Ubuntu, and go to the clone. A path with spaces needs quotes. For a clone on the Windows desktop of user Bilal that would look like:
 
    ```bash
    cd "/mnt/c/Users/Bilal/Documents/erina project/dsa project"
    ```
 
-4. Check the compiler with `g++ --version`, then run the fetch script and the CMake commands from the Linux section.
+   Use the path where you actually cloned the repository.
 
-Building on `/mnt/c` is slower than on the Linux filesystem. That is fine for this project.
+3. Check the compiler with `g++ --version`, then download CMake, doctest, and Emscripten into this folder:
 
-## Run the page on this computer
+   ```bash
+   bash bootstrap/fetch-local-tools.sh
+   bash bootstrap/fetch-emsdk.sh
+   ```
 
-Emscripten is downloaded into the project, not installed system-wide:
+4. Build the page:
+
+   ```bash
+   source .tools/emsdk/emsdk_env.sh
+   export PATH="$PWD/.tools/cmake/bin:$PATH"
+   emcmake cmake -S . -B build-wasm -DCMAKE_BUILD_TYPE=Release -DBUILD_TESTING=OFF
+   cmake --build build-wasm --parallel
+   ```
+
+   This writes `web/delivery.js`.
+
+5. Start a local server from the project folder:
+
+   ```bash
+   python3 -m http.server 8765 --bind 127.0.0.1
+   ```
+
+   On Windows PowerShell, from the same folder, the matching command is `python -m http.server 8765 --bind 127.0.0.1`.
+
+6. Open http://127.0.0.1:8765/web/ and click **Load demo**.
+
+7. Stop the server with **Ctrl+C** in the terminal that started it. Closing the browser leaves the server running. The next time you want the page, start from step 5. Build again only after the C++ changes.
+
+The same build also produces the console program at `build-wasm/cli/delivery_cli`, but a native build is easier to run. From the project folder:
 
 ```bash
-bash bootstrap/fetch-emsdk.sh
-source .tools/emsdk/emsdk_env.sh
-export PATH="$PWD/.tools/cmake/bin:$PATH"
-emcmake cmake -S . -B build-wasm -DCMAKE_BUILD_TYPE=Release -DBUILD_TESTING=OFF
-cmake --build build-wasm --parallel
+.tools/cmake/bin/cmake -S . -B build -DCMAKE_BUILD_TYPE=Debug
+.tools/cmake/bin/cmake --build build --parallel
+./build/cli/delivery_cli
 ```
 
-`fetch-emsdk.sh` clones Emscripten 4.0.11 into `.tools/emsdk` and activates it. The build writes `web/delivery.js`. That file is gitignored because CI builds it again.
+Type a number and press Enter. `0` quits.
 
-Serve the project folder and open the page:
-
-```bash
-python3 -m http.server 8765 --bind 127.0.0.1
-```
-
-Open `http://127.0.0.1:8765/web/`.
-
-On Windows, the same page can be served with `py -m http.server 8765 --bind 127.0.0.1` from the project folder. Use a local server. Opening `index.html` as a file will not load the demo text.
-
-Load demo, pick Nearest or 2-opt, then Dispatch. Click a corner to fill the destination box. Click a road, closer to the line than to a corner, to close or reopen it. Play runs until the trucks are idle, or pauses with one sentence if a truck is waiting for a road.
-
-## Console
-
-Run `build/cli/delivery_cli` and type a number on each line.
-
-| Number | Action |
-| --- | --- |
-| 1 | Load a map file |
-| 2 | Add a truck |
-| 3 | Add one order |
-| 4 | Load an order file |
-| 5 | Dispatch |
-| 6 | Step one minute |
-| 7 | Run until idle |
-| 8 | Show trucks |
-| 9 | Show orders |
-| 10 | Search by tracking id |
-| 11 | Show the log |
-| 12 | Save the log as CSV |
-| 13 | Generate a city |
-| 14 | Choose nearest neighbour or 2-opt |
-| 15 | Close a road |
-| 16 | Open a road |
-| 0 | Quit |
-
-After dispatch, the program prints both route costs, the time spent ordering the stops, and the percentage saved.
-
-## Publish on GitHub Pages
-
-This repository is not pushed from here. You push it yourself.
-
-1. Create an empty GitHub repository and push this project to the `main` or `master` branch. Do not commit `.tools/`, `build/`, `build-san/`, `build-release/`, `build-wasm/`, or `web/delivery.js`. Those are ignored.
-2. On GitHub, open **Settings → Pages → Build and deployment**, and set **Source** to **GitHub Actions**.
-3. Push to `main` or `master`. The workflow in `.github/workflows/ci.yml` then:
-   - installs a compiler and CMake on Ubuntu 24.04 and runs the native tests
-   - clones Emscripten 4.0.11 on the runner, builds `web/delivery.js`, and uploads the `web/` folder
-   - deploys that folder to GitHub Pages only after both of those jobs succeed, and only for a push to `main` or `master`
-4. When the deploy job finishes, the site is at `https://<your-github-user>.github.io/<your-repo>/`.
-5. Pull requests run the tests and the WebAssembly build. They do not deploy.
-
-The `apt-get` lines in the workflow run on GitHub's Ubuntu runner. They do not install anything on your PC.
-
-## Design notes
-
-The design report, the five-minute demo script, and fifteen viva questions are in `docs/`. 2-opt never keeps a change that makes the trip longer, and it still does not guarantee a shortest tour. Measured times from the release benchmark are in `bench/results.md`.
+Longer steps, the meaning of every control on the page, and three sample maps are in `docs/running.md`, `docs/website.md`, and `docs/demo.md`.
