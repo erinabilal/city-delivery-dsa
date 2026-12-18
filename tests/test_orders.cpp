@@ -1,8 +1,8 @@
 #include "doctest.h"
 
 #include "city_graph.hpp"
-#include "demo_map_path.hpp"
 #include "order_book.hpp"
+#include "samples.hpp"
 
 #include <algorithm>
 #include <random>
@@ -111,9 +111,9 @@ TEST_CASE("express is dispatched before normal orders") {
 }
 
 TEST_CASE("demo orders match the hand-worked dispatch order") {
-    const delivery::CityGraph city = delivery::CityGraph::from_file(kDemoMapPath);
+    const delivery::CityGraph city = delivery::CityGraph::from_text(delivery::kDemoMap);
     delivery::OrderBook book(city, 0);
-    book.load_file(kDemoOrdersPath);
+    book.load_text(delivery::kDemoOrders);
 
     // Ada 1 normal, Cara 2 express priority 2, Eve 3 normal,
     // Gina 4 express priority 5, Ivy 5 express priority 2.
@@ -160,7 +160,7 @@ TEST_CASE("unreachable and invalid orders are refused before an id is used") {
 }
 
 TEST_CASE("closing the roads to a place makes a new order fail the reachability check") {
-    delivery::CityGraph demo = delivery::CityGraph::from_file(kDemoMapPath);
+    delivery::CityGraph demo = delivery::CityGraph::from_text(delivery::kDemoMap);
     demo.set_road_open(8, 9, false);
     demo.set_road_open(4, 9, false);
     delivery::OrderBook book(demo, 0);

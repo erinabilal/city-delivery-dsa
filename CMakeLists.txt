@@ -46,22 +46,11 @@ function(delivery_apply_sanitizers target)
     endif()
 endfunction()
 
-if(NOT EMSCRIPTEN)
-    add_subdirectory(bench)
-endif()
-
-if(EMSCRIPTEN)
-    # The engine throws on bad input. Emscripten leaves exceptions off unless asked.
-    add_compile_options(-fexceptions)
-    add_link_options(-fexceptions)
-endif()
-
+add_subdirectory(bench)
 add_subdirectory(core)
 add_subdirectory(tools)
 add_subdirectory(cli)
-if(EMSCRIPTEN)
-    add_subdirectory(wasm)
-endif()
+add_subdirectory(gui)
 
 include(CTest)
 if(BUILD_TESTING)

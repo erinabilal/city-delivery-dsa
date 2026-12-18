@@ -1,12 +1,10 @@
-# Local toolchain downloaded by bootstrap/fetch-local-tools.sh.
-# Stays in this folder and is not part of the source tree.
+# Local toolchain. Stays in this folder and is not part of the source tree.
 .tools/
 
 # Build trees
 build/
 build-san/
 build-release/
-build-wasm/
 out/
 cmake-build-*/
 CMakeCache.txt
@@ -30,11 +28,6 @@ CTestCustom.cmake
 *.pdb
 *.ilk
 *.exp
-
-# Emscripten products. The page loads web/delivery.js after a local wasm build.
-*.wasm
-*.js.map
-web/delivery.js
 
 # Editor and OS clutter
 .vs/

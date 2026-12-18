@@ -1,6 +1,6 @@
 #include "doctest.h"
 
-#include "demo_map_path.hpp"
+#include "samples.hpp"
 #include "simulation.hpp"
 
 #include <stdexcept>
@@ -37,7 +37,7 @@ void advance(delivery::Simulation& sim, int target) {
 }  // namespace
 
 TEST_CASE("a truck rejects a non-positive capacity and an overweight package") {
-    delivery::Simulation sim(delivery::CityGraph::from_file(kDemoMapPath), 0);
+    delivery::Simulation sim(delivery::CityGraph::from_text(delivery::kDemoMap), 0);
     CHECK(thrown_message([&] { sim.add_truck(0); }).find("positive") != std::string::npos);
     CHECK(sim.truck_count() == 0);
     CHECK(thrown_message([&] { sim.accept_order("Ada", "Bob", 1, 0, 1); }).find("weight") !=
@@ -54,7 +54,7 @@ TEST_CASE("a truck rejects a non-positive capacity and an overweight package") {
 }
 
 TEST_CASE("nearest neighbour routes start and end at the depot") {
-    delivery::Simulation sim(delivery::CityGraph::from_file(kDemoMapPath), 0);
+    delivery::Simulation sim(delivery::CityGraph::from_text(delivery::kDemoMap), 0);
     sim.add_truck(10);
     CHECK(sim.accept_order("Ada", "Bob", 1, 0, 1) == 1);
     sim.dispatch();
@@ -90,7 +90,7 @@ TEST_CASE("nearest neighbour routes start and end at the depot") {
 }
 
 TEST_CASE("capacity keeps a heavier next order for another truck") {
-    delivery::Simulation sim(delivery::CityGraph::from_file(kDemoMapPath), 0);
+    delivery::Simulation sim(delivery::CityGraph::from_text(delivery::kDemoMap), 0);
     sim.add_truck(5);
     CHECK(sim.accept_order("Normal", "A", 5, 0, 6) == 1);
     CHECK(sim.accept_order("Express", "B", 5, 2, 1) == 2);
@@ -113,7 +113,7 @@ TEST_CASE("capacity keeps a heavier next order for another truck") {
 }
 
 TEST_CASE("a truck does not skip an order that does not fit its remaining space") {
-    delivery::Simulation sim(delivery::CityGraph::from_file(kDemoMapPath), 0);
+    delivery::Simulation sim(delivery::CityGraph::from_text(delivery::kDemoMap), 0);
     sim.add_truck(9);
     CHECK(sim.accept_order("Big", "A", 6, 5, 1) == 1);
     CHECK(sim.accept_order("Next", "B", 4, 1, 6) == 2);
@@ -128,7 +128,7 @@ TEST_CASE("a truck does not skip an order that does not fit its remaining space"
 }
 
 TEST_CASE("two stops are ordered by nearest neighbour and the stack matches") {
-    delivery::Simulation west(delivery::CityGraph::from_file(kDemoMapPath), 0);
+    delivery::Simulation west(delivery::CityGraph::from_text(delivery::kDemoMap), 0);
     west.add_truck(10);
     CHECK(west.accept_order("Far", "A", 1, 0, 3) == 1);
     CHECK(west.accept_order("Near", "B", 1, 0, 7) == 2);
@@ -139,7 +139,7 @@ TEST_CASE("two stops are ordered by nearest neighbour and the stack matches") {
     CHECK(truck(west, 1).packages_top_to_bottom == std::vector<int>{2, 1});
     CHECK(west.cached_sources() == 3);
 
-    delivery::Simulation east(delivery::CityGraph::from_file(kDemoMapPath), 0);
+    delivery::Simulation east(delivery::CityGraph::from_text(delivery::kDemoMap), 0);
     east.add_truck(10);
     CHECK(east.accept_order("Park", "A", 1, 0, 6) == 1);
     CHECK(east.accept_order("Airport", "B", 1, 0, 9) == 2);
@@ -151,7 +151,7 @@ TEST_CASE("two stops are ordered by nearest neighbour and the stack matches") {
 }
 
 TEST_CASE("packages for the same corner share one stop") {
-    delivery::Simulation sim(delivery::CityGraph::from_file(kDemoMapPath), 0);
+    delivery::Simulation sim(delivery::CityGraph::from_text(delivery::kDemoMap), 0);
     sim.add_truck(10);
     CHECK(sim.accept_order("Ada", "Bob", 2, 0, 1) == 1);
     CHECK(sim.accept_order("Cara", "Dan", 3, 0, 1) == 2);
@@ -169,7 +169,7 @@ TEST_CASE("packages for the same corner share one stop") {
 }
 
 TEST_CASE("an order accepted on the road is picked up at the depot without reordering the stack") {
-    delivery::Simulation sim(delivery::CityGraph::from_file(kDemoMapPath), 0);
+    delivery::Simulation sim(delivery::CityGraph::from_text(delivery::kDemoMap), 0);
     sim.add_truck(10);
     CHECK(sim.accept_order("First", "A", 1, 0, 1) == 1);
     sim.dispatch();
@@ -233,7 +233,7 @@ TEST_CASE("a closed road found while building a route puts the order back") {
 }
 
 TEST_CASE("a second order on the road waits under the first added package") {
-    delivery::Simulation sim(delivery::CityGraph::from_file(kDemoMapPath), 0);
+    delivery::Simulation sim(delivery::CityGraph::from_text(delivery::kDemoMap), 0);
     sim.add_truck(10);
     CHECK(sim.accept_order("First", "A", 1, 0, 1) == 1);
     sim.dispatch();
@@ -276,7 +276,7 @@ TEST_CASE("a second order on the road waits under the first added package") {
 }
 
 TEST_CASE("one step along the first road reports how far the truck has gone") {
-    delivery::Simulation sim(delivery::CityGraph::from_file(kDemoMapPath), 0);
+    delivery::Simulation sim(delivery::CityGraph::from_text(delivery::kDemoMap), 0);
     sim.add_truck(10);
     CHECK(sim.accept_order("Ada", "Bob", 1, 0, 1) == 1);
     sim.dispatch();

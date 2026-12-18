@@ -2,7 +2,7 @@
 
 #include "city_graph.hpp"
 #include "console.hpp"
-#include "demo_map_path.hpp"
+#include "samples.hpp"
 
 #include <fstream>
 #include <sstream>
@@ -21,9 +21,17 @@ std::string run_script(const std::string& script) {
 }  // namespace
 
 TEST_CASE("the menu loads the demo city and finishes every delivery") {
-    const std::string log_path = std::string(kGeneratedDir) + "/cli_log.csv";
-    const std::string script = std::string("2\nabc\n1\n") + kDemoMapPath + "\n0\n2\n10\n4\n" +
-                               kDemoOrdersPath +
+    const std::string map_path = std::string(DELIVERY_GENERATED_DIR) + "/cli_demo_map.txt";
+    const std::string orders_path = std::string(DELIVERY_GENERATED_DIR) + "/cli_demo_orders.txt";
+    {
+        std::ofstream map(map_path);
+        map << delivery::kDemoMap;
+        std::ofstream orders(orders_path);
+        orders << delivery::kDemoOrders;
+    }
+    const std::string log_path = std::string(DELIVERY_GENERATED_DIR) + "/cli_log.csv";
+    const std::string script = std::string("2\nabc\n1\n") + map_path + "\n0\n2\n10\n4\n" +
+                               orders_path +
                                "\n9\n5\n8\n7\n10\n4\n11\n12\n" + log_path + "\n0\n";
     const std::string out = run_script(script);
 
@@ -52,8 +60,8 @@ TEST_CASE("the menu loads the demo city and finishes every delivery") {
 }
 
 TEST_CASE("the menu can write a generated city without loading it") {
-    const std::string map_path = std::string(kGeneratedDir) + "/cli_gen_map.txt";
-    const std::string orders_path = std::string(kGeneratedDir) + "/cli_gen_orders.txt";
+    const std::string map_path = std::string(DELIVERY_GENERATED_DIR) + "/cli_gen_map.txt";
+    const std::string orders_path = std::string(DELIVERY_GENERATED_DIR) + "/cli_gen_orders.txt";
     const std::string script = std::string("13\n7\n50\n4\n") + map_path + "\n" + orders_path + "\n0\n0\n";
     const std::string out = run_script(script);
     CHECK(out.find("Wrote 50 nodes,") != std::string::npos);

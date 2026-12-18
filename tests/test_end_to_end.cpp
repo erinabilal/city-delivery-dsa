@@ -1,12 +1,12 @@
 #include "doctest.h"
 
-#include "demo_map_path.hpp"
+#include "samples.hpp"
 #include "simulation.hpp"
 
 TEST_CASE("an order is created, carried, and delivered") {
-    delivery::Simulation sim(delivery::CityGraph::from_file(kDemoMapPath), 0);
+    delivery::Simulation sim(delivery::CityGraph::from_text(delivery::kDemoMap), 0);
     sim.add_truck(10);
-    sim.load_orders_file(kDemoOrdersPath);
+    sim.load_orders_text(delivery::kDemoOrders);
     CHECK(sim.orders().order_count() == 5);
 
     sim.dispatch();

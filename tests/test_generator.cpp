@@ -1,7 +1,6 @@
 #include "doctest.h"
 
 #include "city_graph.hpp"
-#include "demo_map_path.hpp"
 #include "generator.hpp"
 #include "simulation.hpp"
 
@@ -60,8 +59,8 @@ TEST_CASE("the same seed rebuilds the same city and a new seed does not") {
 TEST_CASE("generated files load back as the same city") {
     const delivery::GeneratedCity city = delivery::generate_city(11, 50, 0);
     CHECK(city.orders_text.empty());
-    const std::string map_path = std::string(kGeneratedDir) + "/seed11_map.txt";
-    const std::string orders_path = std::string(kGeneratedDir) + "/seed11_orders.txt";
+    const std::string map_path = std::string(DELIVERY_GENERATED_DIR) + "/seed11_map.txt";
+    const std::string orders_path = std::string(DELIVERY_GENERATED_DIR) + "/seed11_orders.txt";
     delivery::write_generated_city(city, map_path, orders_path);
 
     const delivery::CityGraph loaded = delivery::CityGraph::from_file(map_path);

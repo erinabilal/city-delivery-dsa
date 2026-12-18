@@ -1,7 +1,7 @@
 #include "doctest.h"
 
 #include "city_graph.hpp"
-#include "demo_map_path.hpp"
+#include "samples.hpp"
 
 #include <limits>
 #include <stdexcept>
@@ -40,7 +40,7 @@ void expect_route(const delivery::CityGraph& graph, int source, int target, long
 
 }  // namespace
 
-// Hand-checked against data/demo_map.txt. Times:
+// Hand-checked against the demo map in samples.hpp. Times:
 // 0-1 4, 1-2 3, 2-3 2, 3-4 5, 0-7 6, 7-6 2, 6-5 3, 5-4 5,
 // 1-6 5, 2-5 1, 6-8 5, 5-8 4, 8-9 3, 4-9 8, 7-8 9.
 // From the depot the unique shortest routes are:
@@ -54,7 +54,7 @@ void expect_route(const delivery::CityGraph& graph, int source, int target, long
 // 8: 12  0-1-2-5-8     (0-7-6-8 is 13)
 // 9: 15  0-1-2-5-8-9   (0-1-2-5-4-9 is 21)
 TEST_CASE("demo map loads and matches the hand-worked depot routes") {
-    const delivery::CityGraph graph = delivery::CityGraph::from_file(kDemoMapPath);
+    const delivery::CityGraph graph = delivery::CityGraph::from_text(delivery::kDemoMap);
     CHECK(graph.node_count() == 10);
     CHECK(graph.road_count() == 15);
     CHECK(graph.node(0).name == "Depot");
@@ -126,7 +126,7 @@ TEST_CASE("searches report an unreachable destination") {
 }
 
 TEST_CASE("closed roads are ignored and can be reopened") {
-    delivery::CityGraph graph = delivery::CityGraph::from_file(kDemoMapPath);
+    delivery::CityGraph graph = delivery::CityGraph::from_text(delivery::kDemoMap);
 
     graph.set_road_open(0, 7, false);
     const auto closed_from_depot = [&] {

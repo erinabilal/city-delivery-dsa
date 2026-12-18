@@ -1,7 +1,0 @@
-#pragma once
-
-// Generated so the test can open the demo map from the source tree.
-// ctest's working directory is the build tree, not the project root.
-inline constexpr const char* kDemoMapPath = "@DELIVERY_DEMO_MAP_PATH@";
-inline constexpr const char* kDemoOrdersPath = "@DELIVERY_DEMO_ORDERS_PATH@";
-inline constexpr const char* kGeneratedDir = "@DELIVERY_GENERATED_DIR@";

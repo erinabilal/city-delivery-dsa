@@ -1,5 +1,0 @@
-Ada,Bob,2,0,3
-Cara,Dan,1,2,9
-Eve,Finn,4,0,6
-Gina,Hank,1,5,4
-Ivy,Jo,3,2,8

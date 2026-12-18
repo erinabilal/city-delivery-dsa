@@ -3,17 +3,10 @@ if(NOT EXISTS "${DOCTEST_HEADER}")
     message(FATAL_ERROR
         "doctest header not found at:\n"
         "  third_party/doctest/doctest.h\n"
-        "Download the doctest single header and save it at that path.\n"
-        "See README.md, section \"doctest\".")
+        "Place the doctest single header at that path.")
 endif()
 
-string(REPLACE "\\" "/" DELIVERY_DEMO_MAP_PATH "${PROJECT_SOURCE_DIR}/data/demo_map.txt")
-string(REPLACE "\\" "/" DELIVERY_DEMO_ORDERS_PATH "${PROJECT_SOURCE_DIR}/data/demo_orders.txt")
 string(REPLACE "\\" "/" DELIVERY_GENERATED_DIR "${CMAKE_CURRENT_BINARY_DIR}")
-configure_file(
-    ${CMAKE_CURRENT_SOURCE_DIR}/demo_map_path.hpp.in
-    ${CMAKE_CURRENT_BINARY_DIR}/demo_map_path.hpp
-    @ONLY)
 
 add_executable(delivery_tests
     test_setup.cpp
@@ -27,11 +20,9 @@ add_executable(delivery_tests
     test_simulation.cpp
     test_generator.cpp
     test_console.cpp
-    test_session.cpp
     test_closures.cpp
     test_routes.cpp
     test_end_to_end.cpp
-    ${PROJECT_SOURCE_DIR}/wasm/session.cpp
 )
 
 target_link_libraries(delivery_tests PRIVATE delivery_core delivery_cli_lib)
@@ -40,9 +31,8 @@ target_link_libraries(delivery_tests PRIVATE delivery_core delivery_cli_lib)
 target_include_directories(delivery_tests SYSTEM PRIVATE
     ${PROJECT_SOURCE_DIR}/third_party/doctest
 )
-target_include_directories(delivery_tests PRIVATE
-    ${CMAKE_CURRENT_BINARY_DIR}
-    ${PROJECT_SOURCE_DIR}/wasm
+target_compile_definitions(delivery_tests PRIVATE
+    "DELIVERY_GENERATED_DIR=\"${DELIVERY_GENERATED_DIR}\""
 )
 
 delivery_set_warnings(delivery_tests)
