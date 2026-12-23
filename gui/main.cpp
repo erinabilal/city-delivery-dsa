@@ -15,7 +15,63 @@
 #include <string>
 #include <vector>
 
+#ifndef WM_DPICHANGED
+#define WM_DPICHANGED 0x02E0
+#endif
+
 namespace {
+
+void enable_dpi_awareness() {
+    HMODULE user32 = GetModuleHandleA("user32.dll");
+    if (user32 != nullptr) {
+        using AwarenessFn = BOOL(WINAPI*)(DPI_AWARENESS_CONTEXT);
+        auto set_context = reinterpret_cast<AwarenessFn>(GetProcAddress(user32, "SetProcessDpiAwarenessContext"));
+        if (set_context != nullptr && set_context(DPI_AWARENESS_CONTEXT_PER_MONITOR_AWARE_V2)) {
+            return;
+        }
+    }
+    SetProcessDPIAware();
+}
+
+UINT query_dpi(HWND hwnd) {
+    HMODULE user32 = GetModuleHandleA("user32.dll");
+    if (user32 != nullptr) {
+        using WindowDpiFn = UINT(WINAPI*)(HWND);
+        auto window_dpi = reinterpret_cast<WindowDpiFn>(GetProcAddress(user32, "GetDpiForWindow"));
+        if (window_dpi != nullptr && hwnd != nullptr) {
+            const UINT dpi = window_dpi(hwnd);
+            if (dpi != 0) {
+                return dpi;
+            }
+        }
+        using SystemDpiFn = UINT(WINAPI*)();
+        auto system_dpi = reinterpret_cast<SystemDpiFn>(GetProcAddress(user32, "GetDpiForSystem"));
+        if (system_dpi != nullptr) {
+            const UINT dpi = system_dpi();
+            if (dpi != 0) {
+                return dpi;
+            }
+        }
+    }
+    HDC screen = GetDC(hwnd);
+    const int dpi = screen != nullptr ? GetDeviceCaps(screen, LOGPIXELSX) : 96;
+    if (screen != nullptr) {
+        ReleaseDC(hwnd, screen);
+    }
+    return dpi > 0 ? static_cast<UINT>(dpi) : 96;
+}
+
+RECT work_area_for(HWND hwnd) {
+    RECT work{};
+    MONITORINFO info{};
+    info.cbSize = sizeof(info);
+    const HMONITOR monitor = MonitorFromWindow(hwnd, MONITOR_DEFAULTTONEAREST);
+    if (monitor != nullptr && GetMonitorInfoA(monitor, &info)) {
+        return info.rcWork;
+    }
+    SystemParametersInfoA(SPI_GETWORKAREA, 0, &work, 0);
+    return work;
+}
 
 enum class Act {
     Demo,
@@ -36,6 +92,10 @@ enum class Act {
 };
 
 enum class Recipe { Empty, Demo, Generated };
+
+bool side_action(Act act) {
+    return act == Act::Order || act == Act::Truck || act == Act::Generate || act == Act::Find;
+}
 
 struct Rect {
     int x = 0;
@@ -156,6 +216,11 @@ public:
         status = "Load the demo, or generate a city.";
     }
 
+    void attach(HWND window) {
+        hwnd = window;
+        refresh_scale();
+    }
+
     void resize(int next_width, int next_height) {
         if (next_width < 640) {
             next_width = 640;
@@ -165,37 +230,116 @@ public:
         }
         width = next_width;
         height = next_height;
+        refresh_scale();
+    }
+
+    int scaled(int value) const {
+        const int out = static_cast<int>(std::lround(static_cast<double>(value) * ui_scale));
+        return out < 1 ? 1 : out;
+    }
+
+    void refresh_scale() {
+        dpi = static_cast<int>(query_dpi(hwnd));
+        const double dpi_scale = static_cast<double>(dpi) / 96.0;
+        const RECT work = work_area_for(hwnd);
+        const int screen_w = std::max(1, static_cast<int>(work.right - work.left));
+        const int screen_h = std::max(1, static_cast<int>(work.bottom - work.top));
+        const double window_scale = std::min(static_cast<double>(width) / 1100.0,
+                                             static_cast<double>(height) / 700.0);
+        const double screen_fit = std::min(static_cast<double>(screen_w) / 1280.0,
+                                           static_cast<double>(screen_h) / 800.0);
+        const double monitor_fit = std::min(static_cast<double>(screen_w) / 1100.0,
+                                            static_cast<double>(screen_h) / 700.0);
+        ui_scale = dpi_scale;
+        if (dpi_scale <= 1.05 && screen_fit > 1.15) {
+            ui_scale = std::min(std::max(ui_scale, screen_fit), 1.45);
+        }
+        const double fit_scale = std::min(std::max(0.85, window_scale), std::max(0.85, monitor_fit));
+        ui_scale = std::min(ui_scale, fit_scale);
+        if (ui_scale < 0.85) {
+            ui_scale = 0.85;
+        }
+        if (ui_scale > 2.5) {
+            ui_scale = 2.5;
+        }
+        font_px = std::max(16, scaled(17));
+        row_h = std::max(font_px + scaled(4), scaled(20));
+        text_lift = font_px - scaled(3);
+    }
+
+    int wanted_table_rows() const {
+        if (height >= 900) {
+            return 5;
+        }
+        if (height >= 700) {
+            return 3;
+        }
+        return 2;
+    }
+
+    void fit_scale_to_panel() {
+        for (int attempt = 0; attempt < 12; ++attempt) {
+            place();
+            const int visible = table_top - content_top;
+            const int rows = row_h > 0 ? table.h / row_h : 0;
+            if ((side_content_h <= visible && rows >= wanted_table_rows()) || ui_scale <= 1.0) {
+                return;
+            }
+            ui_scale *= 0.95;
+            if (ui_scale < 1.0) {
+                ui_scale = 1.0;
+            }
+            font_px = std::max(16, scaled(17));
+            row_h = std::max(font_px + scaled(4), scaled(20));
+            text_lift = font_px - scaled(3);
+        }
     }
 
     void paint(HDC window_dc) {
         HDC mem = CreateCompatibleDC(window_dc);
         HBITMAP bitmap = CreateCompatibleBitmap(window_dc, width, height);
         HGDIOBJ old_bitmap = SelectObject(mem, bitmap);
-        HFONT font = CreateFontA(16, 0, 0, 0, FW_NORMAL, FALSE, FALSE, FALSE, DEFAULT_CHARSET, OUT_DEFAULT_PRECIS,
+        refresh_scale();
+        fit_scale_to_panel();
+        HFONT font = CreateFontA(font_px, 0, 0, 0, FW_NORMAL, FALSE, FALSE, FALSE, DEFAULT_CHARSET, OUT_DEFAULT_PRECIS,
                                  CLIP_DEFAULT_PRECIS, CLEARTYPE_QUALITY, DEFAULT_PITCH | FF_DONTCARE, "Segoe UI");
         HGDIOBJ old_font = SelectObject(mem, font);
+        TEXTMETRIC metrics{};
+        GetTextMetrics(mem, &metrics);
+        text_lift = metrics.tmAscent;
         dc = mem;
 
         place();
         fit();
         fill(0, 0, width, height, bg);
-        fill(0, 40, width, 24, status_bg);
-        draw_text(10, 56, status, white);
-        fill(0, 64, side_width, std::max(0, table_top - 64), panel);
+        fill(0, toolbar_bottom, width, status_bottom - toolbar_bottom, status_bg);
+        draw_text(scaled(10), status_bottom - scaled(8), status, white);
+        fill(0, content_top, side_width, std::max(0, table_top - content_top), panel);
         fill(map.x, map.y, map.w, map.h, paper);
         stroke(map.x, map.y, map.w, map.h, line);
         fill(truck_panel.x, truck_panel.y, truck_panel.w, truck_panel.h, panel);
         stroke(truck_panel.x, truck_panel.y, truck_panel.w, truck_panel.h, line);
         fill(0, table_top, width, height - table_top, panel);
 
+        const int saved = SaveDC(mem);
+        IntersectClipRect(mem, 0, content_top, side_width, table_top);
         draw_sections();
         for (const Button& button : buttons) {
-            draw_button(button);
+            if (side_action(button.act)) {
+                draw_button(button);
+            }
         }
         for (std::size_t i = 0; i < fields.size(); ++i) {
             draw_field(fields[i], static_cast<int>(i) == focus);
         }
         draw_truck_rows();
+        RestoreDC(mem, saved);
+        draw_side_scroll();
+        for (const Button& button : buttons) {
+            if (!side_action(button.act)) {
+                draw_button(button);
+            }
+        }
         draw_map();
         draw_truck_panel();
         draw_table();
@@ -211,11 +355,16 @@ public:
     }
 
     void on_button(int px, int py, int button) {
+        refresh_scale();
+        fit_scale_to_panel();
         place();
         fit();
         if (button == 4 || button == 5) {
+            const int step = button == 4 ? -1 : 1;
             if (table.contains(px, py)) {
-                scroll += button == 4 ? -1 : 1;
+                scroll += step;
+            } else if (px < side_width && py >= content_top && py < table_top) {
+                side_scroll += step * row_h;
             }
             return;
         }
@@ -225,18 +374,27 @@ public:
         focus = -1;
         for (std::size_t i = 0; i < fields.size(); ++i) {
             const FieldBox& box = fields[i];
+            if (box.y + box.h <= content_top || box.y >= table_top) {
+                continue;
+            }
             if (px >= box.x && py >= box.y && px < box.x + box.w && py < box.y + box.h) {
                 focus = static_cast<int>(i);
                 return;
             }
         }
         for (const Button& item : buttons) {
+            if (side_action(item.act) && (item.y + item.h <= content_top || item.y >= table_top)) {
+                continue;
+            }
             if (px >= item.x && py >= item.y && px < item.x + item.w && py < item.y + item.h) {
                 run(item.act);
                 return;
             }
         }
         for (const HitRow& row : truck_rows) {
+            if (row.y + row.h <= content_top || row.y >= table_top) {
+                continue;
+            }
             if (px >= row.x && py >= row.y && px < row.x + row.w && py < row.y + row.h) {
                 selected_truck = row.id;
                 return;
@@ -372,12 +530,12 @@ private:
         }
         SetTextColor(dc, pixel);
         SetBkMode(dc, TRANSPARENT);
-        TextOutA(dc, x, y - 13, text.c_str(), static_cast<int>(text.size()));
+        TextOutA(dc, x, y - text_lift, text.c_str(), static_cast<int>(text.size()));
     }
 
     int text_width(const char* text) const {
         if (dc == nullptr) {
-            return static_cast<int>(std::strlen(text)) * 7;
+            return static_cast<int>(std::strlen(text)) * std::max(7, font_px / 2);
         }
         SIZE size{};
         GetTextExtentPoint32A(dc, text, static_cast<int>(std::strlen(text)), &size);
@@ -389,117 +547,249 @@ private:
         fields.clear();
         sections.clear();
         truck_rows.clear();
-        table_top = height - 168;
-        auto button = [this](Act act, int x, int y, int w) { buttons.push_back(Button{act, x, y, w, 26}); };
-        button(Act::Demo, 8, 8, 96);
-        button(Act::Dispatch, 110, 8, 88);
-        button(Act::Step, 204, 8, 64);
-        button(Act::Play, 274, 8, 72);
-        button(Act::Reset, 352, 8, 72);
-        button(Act::Nearest, 436, 8, 88);
-        button(Act::TwoOpt, 530, 8, 72);
-        button(Act::Speed, 608, 8, 56);
 
-        const int x = 10;
-        const int card_w = side_width - 20;
-        int y = 70;
-        auto begin = [this, &y, x, card_w](const char* title, const char* hint) {
-            Section section;
-            section.title = title;
-            section.hint = hint;
-            section.x = x;
-            section.y = y;
-            section.w = card_w;
-            sections.push_back(section);
-            y += 26;
-            if (hint[0] != '\0') {
-                y += 18;
+        const int pad = scaled(8);
+        const int btn_h = std::max(scaled(28), font_px + scaled(10));
+        toolbar_bottom = pad + btn_h + pad;
+        status_bottom = toolbar_bottom + std::max(scaled(26), font_px + scaled(8));
+        content_top = status_bottom + scaled(8);
+        side_width = std::min(width * 34 / 100, std::max(scaled(300), width * 24 / 100));
+        right_width = std::min(width * 34 / 100, std::max(scaled(320), width * 24 / 100));
+        if (side_width + right_width + scaled(220) > width) {
+            side_width = std::max(scaled(240), width * 28 / 100);
+            right_width = std::max(scaled(240), width * 26 / 100);
+        }
+
+        auto button = [this, btn_h](Act act, int x, int y, int w) { buttons.push_back(Button{act, x, y, w, btn_h}); };
+        const int tool_mins[] = {108, 96, 70, 78, 78, 96, 78, 60};
+        int tool_need = pad * 2 + scaled(6) * 7;
+        for (int min_w : tool_mins) {
+            tool_need += scaled(min_w);
+        }
+        double tool_fit = 1.0;
+        if (tool_need > width && tool_need > 0) {
+            tool_fit = static_cast<double>(width) / static_cast<double>(tool_need);
+        }
+        int tool_x = pad;
+        const int tool_y = pad;
+        auto tool = [&](Act act, int min_w) {
+            const int w = std::max(scaled(28), static_cast<int>(std::lround(scaled(min_w) * tool_fit)));
+            button(act, tool_x, tool_y, w);
+            tool_x += w + std::max(2, static_cast<int>(std::lround(scaled(6) * tool_fit)));
+        };
+        tool(Act::Demo, 108);
+        tool(Act::Dispatch, 96);
+        tool(Act::Step, 70);
+        tool(Act::Play, 78);
+        tool(Act::Reset, 78);
+        tool(Act::Nearest, 96);
+        tool(Act::TwoOpt, 78);
+        tool(Act::Speed, 60);
+
+        auto layout_form = [&](bool hints, bool tight) {
+            buttons.erase(std::remove_if(buttons.begin(), buttons.end(),
+                                         [](const Button& item) { return side_action(item.act); }),
+                          buttons.end());
+            fields.clear();
+            sections.clear();
+            truck_rows.clear();
+
+            const int x = scaled(10);
+            const int card_w = side_width - scaled(22);
+            const int label_w = scaled(108);
+            const int field_h = std::max(scaled(tight ? 22 : 24), font_px + scaled(tight ? 4 : 6));
+            const int field_step = field_h + scaled(tight ? 3 : 6);
+            int y = content_top + scaled(tight ? 3 : 6);
+            auto begin = [&](const char* title, const char* hint) {
+                Section section;
+                section.title = title;
+                section.hint = hints ? hint : "";
+                section.x = x;
+                section.y = y;
+                section.w = card_w;
+                sections.push_back(section);
+                y += std::max(scaled(tight ? 22 : 26), font_px + scaled(tight ? 6 : 8));
+                if (hints && hint[0] != '\0') {
+                    y += std::max(scaled(16), font_px + scaled(2));
+                }
+            };
+            auto end = [&]() {
+                if (!sections.empty()) {
+                    sections.back().h = y - sections.back().y + scaled(tight ? 4 : 8);
+                }
+                y += scaled(tight ? 6 : 10);
+            };
+            auto field = [&](std::string* value, const char* label, bool numeric) {
+                fields.push_back(FieldBox{value, label, numeric, x + label_w, y, card_w - label_w - scaled(12), field_h});
+                y += field_step;
+            };
+
+            begin("Add a package", "Click a corner on the map.");
+            field(&sender, "Sender", false);
+            field(&recipient, "Recipient", false);
+            field(&weight, "Weight", true);
+            field(&priority, "Priority", true);
+            field(&destination, "Destination", true);
+            y += scaled(tight ? 2 : 4);
+            button(Act::Order, x + scaled(8), y, card_w - scaled(16));
+            y += btn_h + scaled(tight ? 4 : 6);
+            end();
+
+            begin("Trucks", "Click a truck to see its packages.");
+            field(&capacity, "Capacity", true);
+            y += scaled(tight ? 2 : 4);
+            button(Act::Truck, x + scaled(8), y, card_w - scaled(16));
+            y += btn_h + scaled(tight ? 4 : 8);
+            if (sim != nullptr) {
+                for (const delivery::TruckReport& truck : sim->reports()) {
+                    std::string label = "Truck " + std::to_string(truck.id) + "   ";
+                    if (truck.waiting) {
+                        label += "waiting";
+                    } else if (truck.on_road) {
+                        label += "driving";
+                    } else {
+                        label += "idle";
+                    }
+                    const int carried = static_cast<int>(truck.packages_top_to_bottom.size());
+                    label += "   " + std::to_string(carried);
+                    label += carried == 1 ? " package" : " packages";
+                    truck_rows.push_back(HitRow{truck.id, x + scaled(8), y, card_w - scaled(16), row_h, label});
+                    y += row_h + scaled(2);
+                }
+            }
+            end();
+
+            begin("Make a city", "Load demo uses the sample map.");
+            field(&seed, "Seed", true);
+            field(&nodes, "Nodes", true);
+            field(&orders, "Orders", true);
+            y += scaled(tight ? 2 : 4);
+            button(Act::Generate, x + scaled(8), y, card_w - scaled(16));
+            y += btn_h + scaled(tight ? 4 : 6);
+            end();
+
+            begin("Find a package", "");
+            field(&find_id, "Number", true);
+            y += scaled(tight ? 2 : 4);
+            button(Act::Find, x + scaled(8), y, card_w - scaled(16));
+            y += btn_h + scaled(tight ? 4 : 6);
+            end();
+
+            side_content_h = y - content_top;
+        };
+
+        auto table_band = [&](int rows) { return btn_h + pad * 3 + row_h * rows; };
+        auto split_panels = [&]() {
+            const int room = std::max(1, height - content_top);
+            const int side_need = side_content_h + scaled(4);
+            const int min_table = table_band(2);
+            const int min_map = scaled(150);
+            int table_h = room - side_need;
+            if (table_h < min_table) {
+                table_h = min_table;
+            }
+            const int max_table = std::max(table_band(6), room * 30 / 100);
+            if (table_h > max_table) {
+                table_h = max_table;
+            }
+            if (table_h > room - min_map) {
+                table_h = std::max(min_table, room - min_map);
+            }
+            table_top = height - table_h;
+            if (table_top < content_top + scaled(100)) {
+                table_top = content_top + scaled(100);
             }
         };
-        auto end = [this, &y]() {
-            if (!sections.empty()) {
-                sections.back().h = y - sections.back().y + 8;
-            }
-            y += 10;
-        };
-        auto field = [this, &y, x, card_w](std::string* value, const char* label, bool numeric) {
-            fields.push_back(FieldBox{value, label, numeric, x + 108, y, card_w - 120, 22});
-            y += 26;
-        };
 
-        begin("Add a package", "Click a corner on the map.");
-        field(&sender, "Sender", false);
-        field(&recipient, "Recipient", false);
-        field(&weight, "Weight", true);
-        field(&priority, "Priority", true);
-        field(&destination, "Destination", true);
-        y += 4;
-        button(Act::Order, x + 8, y, card_w - 16);
-        y += 30;
-        end();
-
-        begin("Trucks", "Click a truck to see its packages.");
-        field(&capacity, "Capacity", true);
-        y += 4;
-        button(Act::Truck, x + 8, y, card_w - 16);
-        y += 32;
-        if (sim != nullptr) {
-            for (const delivery::TruckReport& truck : sim->reports()) {
-                if (y + 22 >= table_top) {
-                    break;
-                }
-                std::string label = "Truck " + std::to_string(truck.id) + "   ";
-                if (truck.waiting) {
-                    label += "waiting";
-                } else if (truck.on_road) {
-                    label += "driving";
-                } else {
-                    label += "idle";
-                }
-                const int carried = static_cast<int>(truck.packages_top_to_bottom.size());
-                label += "   " + std::to_string(carried);
-                label += carried == 1 ? " package" : " packages";
-                truck_rows.push_back(HitRow{truck.id, x + 8, y, card_w - 16, 20, label});
-                y += 22;
+        auto table_rows = [&]() {
+            const int band = std::max(0, height - table_top - btn_h - pad * 3);
+            return row_h > 0 ? band / row_h : 0;
+        };
+        layout_form(true, false);
+        split_panels();
+        if (side_content_h > table_top - content_top || table_rows() < wanted_table_rows()) {
+            layout_form(true, true);
+            split_panels();
+        }
+        if (side_content_h > table_top - content_top) {
+            layout_form(false, true);
+            split_panels();
+        }
+        if (side_content_h <= table_top - content_top && table_rows() < wanted_table_rows()) {
+            const int room = std::max(1, height - content_top);
+            const int want = table_band(wanted_table_rows());
+            if (side_content_h + scaled(4) + want <= room) {
+                table_top = height - want;
             }
         }
-        end();
 
-        begin("Make a city", "Load demo uses the sample map.");
-        field(&seed, "Seed", true);
-        field(&nodes, "Nodes", true);
-        field(&orders, "Orders", true);
-        y += 4;
-        button(Act::Generate, x + 8, y, card_w - 16);
-        y += 30;
-        end();
+        const int visible_side = std::max(1, table_top - content_top);
+        const int max_side_scroll = std::max(0, side_content_h - visible_side);
+        if (side_scroll < 0) {
+            side_scroll = 0;
+        }
+        if (side_scroll > max_side_scroll) {
+            side_scroll = max_side_scroll;
+        }
+        for (Button& item : buttons) {
+            if (side_action(item.act)) {
+                item.y -= side_scroll;
+            }
+        }
+        for (FieldBox& box : fields) {
+            box.y -= side_scroll;
+        }
+        for (Section& section : sections) {
+            section.y -= side_scroll;
+        }
+        for (HitRow& row : truck_rows) {
+            row.y -= side_scroll;
+        }
 
-        begin("Find a package", "");
-        field(&find_id, "Number", true);
-        y += 4;
-        button(Act::Find, x + 8, y, card_w - 16);
-        y += 30;
-        end();
+        int tab_x = pad;
+        const int tab_y = table_top + pad;
+        auto tab_button = [&](Act act, int min_w) {
+            const int w = scaled(min_w);
+            button(act, tab_x, tab_y, w);
+            tab_x += w + scaled(6);
+        };
+        tab_button(Act::Packages, 124);
+        tab_button(Act::Trucks, 86);
+        tab_button(Act::Log, 70);
 
-        button(Act::Packages, 8, table_top + 8, 110);
-        button(Act::Trucks, 124, table_top + 8, 80);
-        button(Act::Log, 210, table_top + 8, 64);
-
-        map = Rect{side_width, 72, width - side_width - right_width, table_top - 80};
+        const int map_top = content_top;
+        map = Rect{side_width, map_top, width - side_width - right_width, table_top - map_top - scaled(8)};
         if (map.w < 20) {
             map.w = 20;
         }
         if (map.h < 20) {
             map.h = 20;
         }
-        table = Rect{8, table_top + 42, width - right_width - 8, height - table_top - 50};
-        if (table.h < 18) {
-            table.h = 18;
+        table = Rect{pad, table_top + btn_h + pad * 2, width - right_width - pad, height - table_top - btn_h - pad * 3};
+        if (table.h < row_h) {
+            table.h = row_h;
         }
-        truck_panel = Rect{width - right_width + 8, 72, right_width - 16, table_top - 80};
+        truck_panel = Rect{width - right_width + pad, map_top, right_width - pad * 2, table_top - map_top - scaled(8)};
         if (truck_panel.h < 20) {
             truck_panel.h = 20;
         }
+    }
+
+    void draw_side_scroll() {
+        const int visible = table_top - content_top;
+        if (visible <= 0 || side_content_h <= visible) {
+            return;
+        }
+        const int track_w = std::max(4, scaled(6));
+        const int track_x = side_width - track_w - scaled(3);
+        const int track_y = content_top + scaled(4);
+        const int track_h = std::max(scaled(24), visible - scaled(8));
+        fill(track_x, track_y, track_w, track_h, RGB(214, 214, 214));
+        const int thumb_h = std::max(scaled(22), track_h * visible / side_content_h);
+        const int max_scroll = std::max(1, side_content_h - visible);
+        const int travel = std::max(0, track_h - thumb_h);
+        const int thumb_y = track_y + side_scroll * travel / max_scroll;
+        fill(track_x, thumb_y, track_w, thumb_h, route);
     }
 
     void draw_sections() {
@@ -509,10 +799,11 @@ private:
             }
             fill(section.x, section.y, section.w, section.h, paper);
             stroke(section.x, section.y, section.w, section.h, line);
-            fill(section.x + 1, section.y + 1, section.w - 2, 22, route);
-            draw_text(section.x + 8, section.y + 16, section.title, white);
+            fill(section.x + 1, section.y + 1, section.w - 2, std::max(scaled(22), font_px + scaled(6)), route);
+            draw_text(section.x + scaled(8), section.y + font_px, section.title, white);
             if (section.hint != nullptr && section.hint[0] != '\0') {
-                draw_text(section.x + 8, section.y + 40, section.hint, muted);
+                draw_text(section.x + scaled(8), section.y + font_px + std::max(scaled(22), font_px + scaled(6)),
+                          section.hint, muted);
             }
         }
     }
@@ -522,8 +813,8 @@ private:
             if (row.id == selected_truck) {
                 fill(row.x, row.y, row.w, row.h, select_bg);
             }
-            fill(row.x + 4, row.y + 4, 12, 12, truck_paint(row.id));
-            draw_text(row.x + 22, row.y + 15, row.label, ink);
+            fill(row.x + scaled(4), row.y + scaled(4), scaled(12), scaled(12), truck_paint(row.id));
+            draw_text(row.x + scaled(22), row.y + font_px, row.label, ink);
         }
     }
 
@@ -591,14 +882,15 @@ private:
         stroke(button.x, button.y, button.w, button.h, on ? route : line);
         const char* label = caption(button.act);
         const int tw = text_width(label);
-        draw_text(button.x + std::max(4, (button.w - tw) / 2), button.y + 17, label, on ? white : ink);
+        draw_text(button.x + std::max(scaled(4), (button.w - tw) / 2), button.y + (button.h + font_px) / 2, label,
+                  on ? white : ink);
     }
 
     void draw_field(const FieldBox& box, bool focused_box) {
-        draw_text(box.x - 92, box.y + 16, box.label, ink);
+        draw_text(box.x - scaled(100), box.y + (box.h + font_px) / 2, box.label, ink);
         fill(box.x, box.y, box.w, box.h, paper);
         stroke(box.x, box.y, box.w, box.h, focused_box ? route : line);
-        draw_text(box.x + 4, box.y + 16, *box.value, ink);
+        draw_text(box.x + scaled(4), box.y + (box.h + font_px) / 2, *box.value, ink);
     }
 
     void fit() {
@@ -620,8 +912,14 @@ private:
         }
         const double spanx = std::max(1.0, maxx - minx);
         const double spany = std::max(1.0, maxy - miny);
-        const double pad = 28;
-        view.scale = std::min((map.w - pad * 2) / spanx, (map.h - pad * 2) / spany);
+        double pad = static_cast<double>(scaled(56));
+        pad = std::min(pad, std::min(static_cast<double>(map.w), static_cast<double>(map.h)) * 0.16);
+        if (map.w - pad * 2 < 24 || map.h - pad * 2 < 24) {
+            pad = std::min(static_cast<double>(map.w), static_cast<double>(map.h)) / 8.0;
+        }
+        const int notice_band = (!alert.empty() && GetTickCount() <= alert_until) ? scaled(78) : 0;
+        const double usable_h = std::max(24.0, static_cast<double>(map.h) - notice_band);
+        view.scale = std::min((map.w - pad * 2) / spanx, (usable_h - pad * 2) / spany);
         if (view.scale <= 0) {
             view.scale = 1;
         }
@@ -630,7 +928,7 @@ private:
         const double used_w = spanx * view.scale;
         const double used_h = spany * view.scale;
         view.origin_x = map.x + static_cast<int>((map.w - used_w) / 2);
-        const int origin_y = map.y + static_cast<int>((map.h - used_h) / 2);
+        const int origin_y = map.y + static_cast<int>((usable_h - used_h) / 2);
         view.bottom = origin_y + static_cast<int>(used_h);
         view.ready = true;
     }
@@ -695,7 +993,7 @@ private:
 
     void draw_map() {
         if (!view.ready || sim == nullptr) {
-            draw_text(map.x + 16, map.y + 28, "No city loaded.", muted);
+            draw_text(map.x + scaled(16), map.y + scaled(28), "No city loaded.", muted);
             return;
         }
         const int saved = SaveDC(dc);
@@ -713,18 +1011,18 @@ private:
                     continue;
                 }
                 const delivery::CityNode& end = city.node(road.to);
-                line_between(a, project_xy(end.x, end.y), 2, muted, false);
+                line_between(a, project_xy(end.x, end.y), scaled(2), muted, false);
             }
         }
         const delivery::RouteComparison& comparison = sim->comparison();
         if (comparison.ready) {
             const delivery::RouteQuote& other =
                 method == delivery::RouteMethod::TwoOpt ? comparison.nearest : comparison.two_opt;
-            draw_path(other.path, 1, truck_color);
+            draw_path(other.path, std::max(1, scaled(1)), truck_color);
         }
         for (const delivery::TruckReport& truck : sim->reports()) {
             if (!truck.path.empty()) {
-                draw_path(truck.path, 3, route);
+                draw_path(truck.path, scaled(3), route);
             }
         }
         for (int from = 0; from < count; ++from) {
@@ -735,7 +1033,7 @@ private:
                     continue;
                 }
                 const delivery::CityNode& end = city.node(road.to);
-                line_between(a, project_xy(end.x, end.y), 4, ink, true);
+                line_between(a, project_xy(end.x, end.y), scaled(4), ink, true);
             }
         }
         for (int id = 0; id < count; ++id) {
@@ -745,17 +1043,32 @@ private:
             const int cy = static_cast<int>(point.y);
             const bool selected = id == picked;
             const bool under_pointer = id == hovered;
-            const int radius = id == sim->depot_id() ? 12 : 9;
+            const int radius = id == sim->depot_id() ? scaled(12) : scaled(9);
             if (under_pointer) {
-                ring(cx, cy, radius + 4, route, 2);
+                ring(cx, cy, radius + scaled(4), route, scaled(2));
             }
             if (selected) {
-                fill_circle(cx, cy, radius + 8, paper);
-                ring(cx, cy, radius + 8, route, 3);
+                fill_circle(cx, cy, radius + scaled(8), paper);
+                ring(cx, cy, radius + scaled(8), route, scaled(3));
             }
             fill_circle(cx, cy, radius, id == sim->depot_id() || selected ? route : ink);
             if (count <= 30) {
-                draw_text(cx + radius + 4, cy - 4, node.name, selected ? route : ink);
+                const int label_w = text_width(node.name.c_str());
+                int label_x = cx + radius + scaled(4);
+                int label_y = cy - scaled(4);
+                if (label_x + label_w > map.x + map.w - scaled(4)) {
+                    label_x = cx - radius - scaled(4) - label_w;
+                }
+                if (label_x < map.x + scaled(4)) {
+                    label_x = map.x + scaled(4);
+                }
+                if (label_y < map.y + font_px) {
+                    label_y = cy + radius + font_px;
+                }
+                if (label_y > map.y + map.h - scaled(4)) {
+                    label_y = cy - radius - scaled(4);
+                }
+                draw_text(label_x, label_y, node.name, selected ? route : ink);
             }
         }
         for (const delivery::TruckReport& truck : sim->reports()) {
@@ -776,14 +1089,14 @@ private:
     }
 
     void draw_truck_panel() {
-        fill(truck_panel.x + 1, truck_panel.y + 1, truck_panel.w - 2, 22, route);
-        draw_text(truck_panel.x + 10, truck_panel.y + 16, "This truck", white);
-        int y = truck_panel.y + 46;
+        fill(truck_panel.x + 1, truck_panel.y + 1, truck_panel.w - 2, std::max(scaled(22), font_px + scaled(6)), route);
+        draw_text(truck_panel.x + scaled(10), truck_panel.y + font_px, "This truck", white);
+        int y = truck_panel.y + font_px + scaled(28);
         auto line = [this, &y](const std::string& text, COLORREF pixel) {
-            if (y < truck_panel.y + truck_panel.h - 6) {
-                draw_text(truck_panel.x + 12, y, text, pixel);
+            if (y < truck_panel.y + truck_panel.h - scaled(6)) {
+                draw_text(truck_panel.x + scaled(12), y, text, pixel);
             }
-            y += 18;
+            y += row_h;
         };
         if (sim == nullptr || sim->truck_count() == 0) {
             line("No truck yet.", ink);
@@ -804,9 +1117,9 @@ private:
             line("No truck yet.", ink);
             return;
         }
-        fill(truck_panel.x + 12, y - 12, 14, 14, truck_paint(chosen->id));
-        draw_text(truck_panel.x + 32, y, "Truck " + std::to_string(chosen->id), ink);
-        y += 18;
+        fill(truck_panel.x + scaled(12), y - scaled(12), scaled(14), scaled(14), truck_paint(chosen->id));
+        draw_text(truck_panel.x + scaled(32), y, "Truck " + std::to_string(chosen->id), ink);
+        y += row_h;
         if (chosen->waiting) {
             line("Waiting at " + corner(chosen->location) + ".", ink);
             line("A closed road is in the way.", muted);
@@ -818,7 +1131,7 @@ private:
             line("Idle at " + corner(chosen->location) + ".", ink);
         }
         line("Holds " + std::to_string(chosen->load_weight) + " of " + std::to_string(chosen->capacity) + ".", ink);
-        y += 6;
+        y += scaled(6);
         line("Packages on this truck", route);
         if (chosen->packages_top_to_bottom.empty()) {
             line("None yet.", muted);
@@ -835,7 +1148,7 @@ private:
                 line("    to " + corner(order->destination), muted);
             }
         }
-        y += 6;
+        y += scaled(6);
         line("Route", route);
         line(method == delivery::RouteMethod::TwoOpt ? "Next dispatch uses 2-opt." : "Next dispatch uses nearest.",
              ink);
@@ -911,7 +1224,7 @@ private:
         std::vector<std::string> rows;
         std::vector<int> ids;
         collect_rows(rows, ids);
-        const int visible = std::max(1, table.h / 18);
+        const int visible = std::max(1, table.h / row_h);
         const int max_scroll = std::max(0, static_cast<int>(rows.size()) - visible);
         if (scroll < 0) {
             scroll = 0;
@@ -926,13 +1239,13 @@ private:
             if (index >= static_cast<int>(rows.size())) {
                 break;
             }
-            const int y = table.y + i * 18;
+            const int y = table.y + i * row_h;
             const bool marked = (tab == 0 && ids[static_cast<std::size_t>(index)] == selected_order) ||
                                 (tab == 1 && ids[static_cast<std::size_t>(index)] == selected_truck);
             if (marked) {
-                fill(table.x, y, table.w, 18, select_bg);
+                fill(table.x, y, table.w, row_h, select_bg);
             }
-            draw_text(table.x + 6, y + 14, rows[static_cast<std::size_t>(index)], ink);
+            draw_text(table.x + scaled(6), y + font_px, rows[static_cast<std::size_t>(index)], ink);
         }
         RestoreDC(dc, saved);
     }
@@ -941,7 +1254,7 @@ private:
         std::vector<std::string> rows;
         std::vector<int> ids;
         collect_rows(rows, ids);
-        const int index = scroll + (py - table.y) / 18;
+        const int index = scroll + (py - table.y) / row_h;
         if (index < 0 || index >= static_cast<int>(ids.size())) {
             return;
         }
@@ -971,7 +1284,7 @@ private:
             const delivery::CityNode& node = city.node(id);
             const Point point = project_xy(node.x, node.y);
             const double distance = std::hypot(px - point.x, py - point.y);
-            const double reach = id == sim->depot_id() ? 12.0 : 9.0;
+            const double reach = id == sim->depot_id() ? static_cast<double>(scaled(12)) : static_cast<double>(scaled(9));
             if (distance <= reach && distance < best_node_distance) {
                 best_node_distance = distance;
                 best_node = id;
@@ -983,7 +1296,7 @@ private:
         }
         int road_from = -1;
         int road_to = -1;
-        double best_road = 8;
+        double best_road = static_cast<double>(scaled(8));
         for (int from = 0; from < count; ++from) {
             const delivery::CityNode& start = city.node(from);
             const Point a = project_xy(start.x, start.y);
@@ -1027,15 +1340,15 @@ private:
     }
 
     void draw_truck_icon(int cx, int cy, COLORREF color, bool selected) {
-        const int extra = selected ? 2 : 0;
+        const int extra = selected ? scaled(2) : 0;
         if (selected) {
-            ring(cx, cy, 18, color, 2);
+            ring(cx, cy, scaled(18), color, scaled(2));
         }
-        fill(cx - 15 - extra, cy - 8 - extra, 18 + extra, 11 + extra, color);
-        fill(cx + 3, cy - 4 - extra, 11 + extra, 8 + extra, color);
-        fill(cx + 6, cy - 2, 5, 4, paper);
-        fill_circle(cx - 8, cy + 5, 3 + extra / 2, ink);
-        fill_circle(cx + 7, cy + 5, 3 + extra / 2, ink);
+        fill(cx - scaled(15) - extra, cy - scaled(8) - extra, scaled(18) + extra, scaled(11) + extra, color);
+        fill(cx + scaled(3), cy - scaled(4) - extra, scaled(11) + extra, scaled(8) + extra, color);
+        fill(cx + scaled(6), cy - scaled(2), scaled(5), scaled(4), paper);
+        fill_circle(cx - scaled(8), cy + scaled(5), scaled(3) + extra / 2, ink);
+        fill_circle(cx + scaled(7), cy + scaled(5), scaled(3) + extra / 2, ink);
     }
 
     void notify(const std::string& text) {
@@ -1048,16 +1361,22 @@ private:
         if (alert.empty() || GetTickCount() > alert_until) {
             return;
         }
+        const int box_w = std::min(std::max(scaled(268), map.w / 3), std::max(scaled(180), map.w - scaled(24)));
         std::vector<std::string> lines;
         std::string rest = alert;
+        const int wrap_w = std::max(scaled(80), box_w - scaled(36));
         while (!rest.empty()) {
-            if (rest.size() <= 34) {
+            if (text_width(rest.c_str()) <= wrap_w) {
                 lines.push_back(rest);
                 break;
             }
-            std::size_t cut = rest.rfind(' ', 34);
-            if (cut == std::string::npos || cut < 12) {
-                cut = 34;
+            std::size_t cut = rest.size();
+            while (cut > 1 && text_width(rest.substr(0, cut).c_str()) > wrap_w) {
+                --cut;
+            }
+            const std::size_t space = rest.rfind(' ', cut);
+            if (space != std::string::npos && space >= 8) {
+                cut = space;
             }
             lines.push_back(rest.substr(0, cut));
             rest.erase(0, cut);
@@ -1065,23 +1384,25 @@ private:
                 rest.erase(rest.begin());
             }
         }
-        const int box_w = 268;
-        const int box_h = 36 + 18 * static_cast<int>(lines.size());
-        int x = map.x + map.w - box_w - 16;
-        const int y = map.y + 14;
-        if (x < map.x + 8) {
-            x = map.x + 8;
+        const int box_h = scaled(36) + row_h * static_cast<int>(lines.size());
+        int x = map.x + (map.w - box_w) / 2;
+        int y = map.y + map.h - box_h - scaled(10);
+        if (x < map.x + scaled(8)) {
+            x = map.x + scaled(8);
+        }
+        if (y < map.y + scaled(8)) {
+            y = map.y + scaled(8);
         }
         const COLORREF card = RGB(255, 246, 228);
         const COLORREF stripe = RGB(138, 90, 18);
         fill(x, y, box_w, box_h, card);
-        fill(x, y, 7, box_h, stripe);
+        fill(x, y, scaled(7), box_h, stripe);
         stroke(x, y, box_w, box_h, stripe);
-        draw_text(x + 18, y + 20, "Notice", stripe);
-        int text_y = y + 40;
+        draw_text(x + scaled(18), y + font_px + scaled(4), "Notice", stripe);
+        int text_y = y + font_px + scaled(24);
         for (const std::string& line : lines) {
-            draw_text(x + 18, text_y, line, ink);
-            text_y += 18;
+            draw_text(x + scaled(18), text_y, line, ink);
+            text_y += row_h;
         }
     }
 
@@ -1339,9 +1660,20 @@ private:
     }
 
     HDC dc = nullptr;
+    HWND hwnd = nullptr;
     int width = 1180;
     int height = 760;
+    int dpi = 96;
+    double ui_scale = 1.0;
+    int font_px = 17;
+    int row_h = 20;
+    int text_lift = 13;
+    int toolbar_bottom = 40;
+    int status_bottom = 64;
+    int content_top = 72;
     int table_top = 0;
+    int side_scroll = 0;
+    int side_content_h = 0;
     int focus = -1;
     int tab = 0;
     int scroll = 0;
@@ -1404,11 +1736,32 @@ LRESULT CALLBACK window_proc(HWND hwnd, UINT message, WPARAM wparam, LPARAM lpar
     case WM_CREATE: {
         auto* created = reinterpret_cast<CREATESTRUCTA*>(lparam);
         active_desk = static_cast<Desk*>(created->lpCreateParams);
+        if (active_desk != nullptr) {
+            active_desk->attach(hwnd);
+        }
         SetTimer(hwnd, 2, 250, nullptr);
         return 0;
     }
+    case WM_DPICHANGED:
+        if (active_desk != nullptr) {
+            const RECT* suggested = reinterpret_cast<const RECT*>(lparam);
+            if (suggested != nullptr) {
+                SetWindowPos(hwnd, nullptr, suggested->left, suggested->top, suggested->right - suggested->left,
+                             suggested->bottom - suggested->top, SWP_NOZORDER | SWP_NOACTIVATE);
+            }
+            active_desk->attach(hwnd);
+            InvalidateRect(hwnd, nullptr, FALSE);
+        }
+        return 0;
+    case WM_DISPLAYCHANGE:
+        if (active_desk != nullptr) {
+            active_desk->attach(hwnd);
+            InvalidateRect(hwnd, nullptr, FALSE);
+        }
+        return 0;
     case WM_SIZE:
         if (active_desk != nullptr && wparam != SIZE_MINIMIZED) {
+            active_desk->attach(hwnd);
             active_desk->resize(LOWORD(lparam), HIWORD(lparam));
             InvalidateRect(hwnd, nullptr, FALSE);
         }
@@ -1491,7 +1844,7 @@ LRESULT CALLBACK window_proc(HWND hwnd, UINT message, WPARAM wparam, LPARAM lpar
 }  // namespace
 
 int WINAPI WinMain(HINSTANCE instance, HINSTANCE, LPSTR, int show) {
-    SetProcessDPIAware();
+    enable_dpi_awareness();
     Desk desk;
     WNDCLASSA window_class{};
     window_class.lpfnWndProc = window_proc;
@@ -1501,11 +1854,22 @@ int WINAPI WinMain(HINSTANCE instance, HINSTANCE, LPSTR, int show) {
     window_class.hbrBackground = reinterpret_cast<HBRUSH>(COLOR_WINDOW + 1);
     RegisterClassA(&window_class);
 
-    HWND hwnd = CreateWindowExA(0, window_class.lpszClassName, "City delivery", WS_OVERLAPPEDWINDOW, CW_USEDEFAULT,
-                                CW_USEDEFAULT, 1360, 980, nullptr, nullptr, instance, &desk);
+    const RECT work = work_area_for(nullptr);
+    const int work_w = std::max(800, static_cast<int>(work.right - work.left));
+    const int work_h = std::max(600, static_cast<int>(work.bottom - work.top));
+    const int win_w = std::min(work_w, std::max(960, work_w * 92 / 100));
+    const int win_h = std::min(work_h, std::max(640, work_h * 92 / 100));
+    const int win_x = work.left + (work_w - win_w) / 2;
+    const int win_y = work.top + (work_h - win_h) / 2;
+
+    HWND hwnd = CreateWindowExA(0, window_class.lpszClassName, "City delivery", WS_OVERLAPPEDWINDOW, win_x, win_y, win_w,
+                                win_h, nullptr, nullptr, instance, &desk);
     if (hwnd == nullptr) {
         MessageBoxA(nullptr, "The window could not be opened.", "City delivery", MB_OK | MB_ICONERROR);
         return 1;
+    }
+    if (show == SW_SHOWDEFAULT || show == SW_SHOWNORMAL || show == SW_SHOW) {
+        show = SW_SHOWMAXIMIZED;
     }
     ShowWindow(hwnd, show);
     UpdateWindow(hwnd);
