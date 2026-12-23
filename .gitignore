@@ -29,6 +29,9 @@ CTestCustom.cmake
 *.ilk
 *.exp
 
+# Personal study notes. Keep these local.
+study-notes/
+
 # Editor and OS clutter
 .vs/
 .vscode/
