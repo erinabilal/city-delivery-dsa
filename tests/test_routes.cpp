@@ -6,10 +6,12 @@
 #include <string>
 #include <vector>
 
+
+using namespace std;
 namespace {
 
-// Manhattan distances on these corners. Nearest neighbour costs 80.
-// 2-opt reverses the tail and costs 64. Every direct edge is a shortest path.
+// manhattan distances on these corners. nearest neighbour costs 80.
+// 2-opt reverses the tail and costs 64. every direct edge is a shortest path.
 const char* kSwap = "6 15\n"
                     "0 0 0 Depot\n"
                     "1 3 15 North\n"
@@ -33,17 +35,19 @@ const char* kSwap = "6 15\n"
                     "3 5 17\n"
                     "4 5 15\n";
 
-bool once_each(const std::vector<int>& stops) {
-    std::vector<int> body;
-    for (std::size_t i = 1; i + 1 < stops.size(); ++i) {
+// true if every stop appears once, ignoring the depot ends.
+bool once_each(const vector<int>& stops) {
+    vector<int> body;
+    for (size_t i = 1; i + 1 < stops.size(); ++i) {
         body.push_back(stops[i]);
     }
-    std::sort(body.begin(), body.end());
-    return body == std::vector<int>{1, 2, 3, 4, 5};
+    sort(body.begin(), body.end());
+    return body == vector<int>{1, 2, 3, 4, 5};
 }
 
 }  // namespace
 
+// 2-opt is never longer than nearest neighbour and visits each stop once.
 TEST_CASE("2-opt is never longer than nearest neighbour and visits each stop once") {
     delivery::Simulation sim(delivery::CityGraph::from_text(kSwap), 0);
     sim.add_truck(10);

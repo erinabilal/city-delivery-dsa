@@ -2,11 +2,13 @@
 
 #include <string>
 
+
+using namespace std;
 namespace delivery {
 
-// Pending until a truck is loaded, then In Transit, then Delivered.
-// Delayed means the package is on a truck but its stop cannot be reached
-// in the current stop order. "In Transit" is two words so a table can show
+// pending until a truck is loaded, then in transit, then delivered.
+// delayed means the package is on a truck but its stop can't be reached
+// in the current stop order. "in transit" is two words so a table can show
 // the state without a legend.
 enum class PackageState {
     Pending,
@@ -17,6 +19,7 @@ enum class PackageState {
 
 inline constexpr int kTimeUnset = -1;
 
+// turn a package state into the words shown in the table.
 inline const char* state_name(PackageState state) {
     switch (state) {
     case PackageState::Pending:
@@ -31,14 +34,14 @@ inline const char* state_name(PackageState state) {
     return "Unknown";
 }
 
-// One package. tracking_id and arrival_number are the same sequence: the book
+// one package. tracking_id and arrival_number are the same sequence: the book
 // assigns the next integer when the order is accepted, and that integer is
 // also the arrival number used to break express-priority ties.
 struct Order {
     int tracking_id = 0;
     int arrival_number = 0;
-    std::string sender;
-    std::string recipient;
+    string sender;
+    string recipient;
     int weight = 0;
     int priority = 0;
     int destination = 0;
@@ -58,12 +61,12 @@ enum class LogKind {
     Rerouted,
 };
 
-// One line of the delivery log. The book stores these in a linked list.
+// one line of the delivery log. the book stores these in a linked list.
 struct LogEntry {
     int time = 0;
     int tracking_id = 0;
     LogKind kind = LogKind::Accepted;
-    std::string note;
+    string note;
 };
 
 }  // namespace delivery

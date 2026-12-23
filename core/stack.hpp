@@ -5,53 +5,55 @@
 #include <utility>
 #include <vector>
 
+
+using namespace std;
 namespace delivery {
 
-// LIFO stack on a vector. The back of the vector is the top, so push and pop
-// do not shift the elements underneath.
+// last in, first out. the back of the vector is the top, so push and pop
+// don't shuffle everything sitting underneath.
 template <typename T>
 class Stack {
 public:
-    // O(1) amortized. The vector doubles when it is full, so most pushes
-    // do not allocate.
-    void push(T value) { data_.push_back(std::move(value)); }
+    // stick a new item on top. usually o(1), and the vector only grows when it's full.
+    void push(T value) { data_.push_back(move(value)); }
 
-    // O(1). Throws if the stack is empty.
+    // take the top item off and hand it back. blows up if the stack is empty.
     T pop() {
         if (data_.empty()) {
-            throw std::out_of_range("Stack::pop called on an empty stack");
+            throw out_of_range("Stack::pop called on an empty stack");
         }
-        T value = std::move(data_.back());
+        T value = move(data_.back());
         data_.pop_back();
         return value;
     }
 
-    // O(1). Throws if the stack is empty.
+    // peek at the top item without removing it. blows up if the stack is empty.
     T& top() {
         if (data_.empty()) {
-            throw std::out_of_range("Stack::top called on an empty stack");
+            throw out_of_range("Stack::top called on an empty stack");
         }
         return data_.back();
     }
 
+    // same peek, for a stack you aren't allowed to change.
     const T& top() const {
         if (data_.empty()) {
-            throw std::out_of_range("Stack::top called on an empty stack");
+            throw out_of_range("Stack::top called on an empty stack");
         }
         return data_.back();
     }
 
-    // O(1).
+    // true when there's nothing on the stack.
     bool empty() const { return data_.empty(); }
 
-    // O(1).
-    std::size_t size() const { return data_.size(); }
+    // how many items are sitting on the stack right now.
+    size_t size() const { return data_.size(); }
 
-    // O(n). Destroys every element.
+    // throw every item away. o(n), since each one has to be destroyed.
     void clear() { data_.clear(); }
 
 private:
-    std::vector<T> data_;
+    vector<T> data_;
 };
 
 }  // namespace delivery

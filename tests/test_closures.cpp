@@ -4,6 +4,8 @@
 
 #include <string>
 
+
+using namespace std;
 namespace {
 
 const char* kLine = "3 2\n"
@@ -23,6 +25,7 @@ const char* kBypass = "4 4\n"
                       "0 3 10\n"
                       "3 2 10\n";
 
+// find one truck report by id.
 delivery::TruckReport truck(const delivery::Simulation& sim, int id) {
     for (const delivery::TruckReport& report : sim.reports()) {
         if (report.id == id) {
@@ -32,10 +35,11 @@ delivery::TruckReport truck(const delivery::Simulation& sim, int id) {
     return {};
 }
 
+// true if the log mentions a reroute.
 bool logged_reroute(const delivery::Simulation& sim) {
     for (const delivery::LogEntry& entry : sim.orders().log()) {
-        if (entry.kind == delivery::LogKind::Rerouted && entry.note.find("cost ") != std::string::npos &&
-            entry.note.find(" to ") != std::string::npos) {
+        if (entry.kind == delivery::LogKind::Rerouted && entry.note.find("cost ") != string::npos &&
+            entry.note.find(" to ") != string::npos) {
             return true;
         }
     }
@@ -44,6 +48,7 @@ bool logged_reroute(const delivery::Simulation& sim) {
 
 }  // namespace
 
+// a closure ahead of the truck sends it around the blocked road.
 TEST_CASE("a closure ahead of the truck sends it around the blocked road") {
     delivery::Simulation sim(delivery::CityGraph::from_text(kBypass), 0);
     sim.add_truck(5);
@@ -67,8 +72,8 @@ TEST_CASE("a closure ahead of the truck sends it around the blocked road") {
     sim.step();
     CHECK(truck(sim, 1).location == 1);
     bool uses_side = false;
-    const std::vector<int> path = truck(sim, 1).path;
-    for (std::size_t i = 1; i < path.size(); ++i) {
+    const vector<int> path = truck(sim, 1).path;
+    for (size_t i = 1; i < path.size(); ++i) {
         if ((path[i - 1] == 0 && path[i] == 3) || (path[i - 1] == 3 && path[i] == 2) ||
             (path[i - 1] == 3 && path[i] == 0)) {
             uses_side = true;
@@ -81,6 +86,7 @@ TEST_CASE("a closure ahead of the truck sends it around the blocked road") {
     CHECK(uses_side);
 }
 
+// a truck already on a closing road finishes that road.
 TEST_CASE("a truck already on a closing road finishes that road") {
     delivery::Simulation sim(delivery::CityGraph::from_text(kBypass), 0);
     sim.add_truck(5);
@@ -97,11 +103,11 @@ TEST_CASE("a truck already on a closing road finishes that road") {
     CHECK(truck(sim, 1).location == 1);
     CHECK(sim.orders().find(1)->state == delivery::PackageState::Delivered);
 
-    const std::vector<int> path = truck(sim, 1).path;
+    const vector<int> path = truck(sim, 1).path;
     REQUIRE(path.size() >= 2);
     CHECK(path[0] == 0);
     CHECK(path[1] == 1);
-    for (std::size_t i = 2; i < path.size(); ++i) {
+    for (size_t i = 2; i < path.size(); ++i) {
         const bool out_edge = path[i - 1] == 0 && path[i] == 1;
         const bool back_edge = path[i - 1] == 1 && path[i] == 0;
         CHECK_FALSE(out_edge);
@@ -109,6 +115,7 @@ TEST_CASE("a truck already on a closing road finishes that road") {
     }
 }
 
+// a stop cut off by a closure goes back to pending and the truck goes home.
 TEST_CASE("a stop cut off by a closure goes back to pending and the truck goes home") {
     delivery::Simulation sim(delivery::CityGraph::from_text(kLine), 0);
     sim.add_truck(5);
@@ -128,6 +135,7 @@ TEST_CASE("a stop cut off by a closure goes back to pending and the truck goes h
     CHECK(sim.orders().find(1)->state == delivery::PackageState::Pending);
 }
 
+// closing a road the truck will not use leaves the package in transit.
 TEST_CASE("closing a road the truck will not use leaves the package in transit") {
     delivery::Simulation sim(delivery::CityGraph::from_text(kBypass), 0);
     sim.add_truck(5);
@@ -140,6 +148,7 @@ TEST_CASE("closing a road the truck will not use leaves the package in transit")
     CHECK_FALSE(truck(sim, 1).waiting);
 }
 
+// reopening the road lets a waiting truck move again.
 TEST_CASE("reopening the road lets a waiting truck move again") {
     delivery::Simulation sim(delivery::CityGraph::from_text(kLine), 0);
     sim.add_truck(5);

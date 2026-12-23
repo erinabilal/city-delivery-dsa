@@ -8,28 +8,33 @@
 #include <string>
 #include <vector>
 
+
+using namespace std;
 namespace {
 
+// run something and return the exception text.
 template <typename F>
-std::string thrown_message(F&& fn) {
+string thrown_message(F&& fn) {
     try {
         fn();
-    } catch (const std::exception& ex) {
+    } catch (const exception& ex) {
         return ex.what();
     }
     return {};
 }
 
-long long walked_time(const delivery::CityGraph& graph, const std::vector<int>& nodes) {
+// add up road times along a path.
+long long walked_time(const delivery::CityGraph& graph, const vector<int>& nodes) {
     long long sum = 0;
-    for (std::size_t i = 1; i < nodes.size(); ++i) {
+    for (size_t i = 1; i < nodes.size(); ++i) {
         sum += graph.road_time(nodes[i - 1], nodes[i]);
     }
     return sum;
 }
 
+// check dijkstra distance, path, reachability, and walked time.
 void expect_route(const delivery::CityGraph& graph, int source, int target, long long distance,
-                  const std::vector<int>& nodes) {
+                  const vector<int>& nodes) {
     const delivery::Route route = graph.dijkstra(source, target);
     CHECK(route.found);
     CHECK(route.distance == distance);
@@ -40,10 +45,10 @@ void expect_route(const delivery::CityGraph& graph, int source, int target, long
 
 }  // namespace
 
-// Hand-checked against the demo map in samples.hpp. Times:
+// hand-checked against the demo map in samples.hpp. times:
 // 0-1 4, 1-2 3, 2-3 2, 3-4 5, 0-7 6, 7-6 2, 6-5 3, 5-4 5,
 // 1-6 5, 2-5 1, 6-8 5, 5-8 4, 8-9 3, 4-9 8, 7-8 9.
-// From the depot the unique shortest routes are:
+// from the depot the unique shortest routes are:
 // 1: 4   0-1
 // 2: 7   0-1-2
 // 3: 9   0-1-2-3
@@ -86,17 +91,18 @@ TEST_CASE("demo map loads and matches the hand-worked depot routes") {
     expect_route(graph, 4, 4, 0, {4});
 
     const delivery::ShortestMap from_depot = graph.dijkstra_from(0);
-    const std::vector<long long> depot_dist = {0, 4, 7, 9, 13, 8, 8, 6, 12, 15};
+    const vector<long long> depot_dist = {0, 4, 7, 9, 13, 8, 8, 6, 12, 15};
     CHECK(from_depot.distance == depot_dist);
     CHECK(from_depot.parent[0] == -1);
     CHECK(from_depot.parent[6] == 7);
 
-    const std::vector<std::vector<int>> zones = graph.dfs_zones();
+    const vector<vector<int>> zones = graph.dfs_zones();
     REQUIRE(zones.size() == 1);
-    CHECK(zones[0] == std::vector<int>{0, 1, 2, 3, 4, 5, 6, 7, 8, 9});
+    CHECK(zones[0] == vector<int>{0, 1, 2, 3, 4, 5, 6, 7, 8, 9});
     CHECK(graph.bfs_reachable(0, 9));
 }
 
+// searches report an unreachable destination.
 TEST_CASE("searches report an unreachable destination") {
     const char* text =
         "3 1\n"
@@ -114,17 +120,18 @@ TEST_CASE("searches report an unreachable destination") {
     CHECK_FALSE(blocked.found);
     CHECK(blocked.nodes.empty());
     const delivery::ShortestMap from_depot = graph.dijkstra_from(0);
-    CHECK(from_depot.distance[2] == std::numeric_limits<long long>::max());
+    CHECK(from_depot.distance[2] == numeric_limits<long long>::max());
     CHECK(from_depot.parent[2] == -1);
     CHECK(from_depot.distance[1] == 4);
     expect_route(graph, 0, 1, 4, {0, 1});
 
-    const std::vector<std::vector<int>> zones = graph.dfs_zones();
+    const vector<vector<int>> zones = graph.dfs_zones();
     REQUIRE(zones.size() == 2);
-    CHECK(zones[0] == std::vector<int>{0, 1});
-    CHECK(zones[1] == std::vector<int>{2});
+    CHECK(zones[0] == vector<int>{0, 1});
+    CHECK(zones[1] == vector<int>{2});
 }
 
+// closed roads are ignored and can be reopened.
 TEST_CASE("closed roads are ignored and can be reopened") {
     delivery::CityGraph graph = delivery::CityGraph::from_text(delivery::kDemoMap);
 
@@ -165,11 +172,11 @@ TEST_CASE("closed roads are ignored and can be reopened") {
     CHECK_FALSE(graph.dijkstra(0, 9).found);
     CHECK_FALSE(graph.dijkstra(0, 3).found);
 
-    const std::vector<std::vector<int>> split = graph.dfs_zones();
+    const vector<vector<int>> split = graph.dfs_zones();
     REQUIRE(split.size() == 3);
-    CHECK(split[0] == std::vector<int>{0, 1, 2, 4, 5, 6, 7, 8});
-    CHECK(split[1] == std::vector<int>{3});
-    CHECK(split[2] == std::vector<int>{9});
+    CHECK(split[0] == vector<int>{0, 1, 2, 4, 5, 6, 7, 8});
+    CHECK(split[1] == vector<int>{3});
+    CHECK(split[2] == vector<int>{9});
 
     graph.set_road_open(8, 9, true);
     graph.set_road_open(4, 9, true);
@@ -180,52 +187,53 @@ TEST_CASE("closed roads are ignored and can be reopened") {
     expect_route(graph, 0, 9, 15, {0, 1, 2, 5, 8, 9});
 }
 
+// map text is rejected with a clear error.
 TEST_CASE("map text is rejected with a clear error") {
-    CHECK(thrown_message([] { delivery::CityGraph::from_text(""); }).find("empty") != std::string::npos);
+    CHECK(thrown_message([] { delivery::CityGraph::from_text(""); }).find("empty") != string::npos);
     CHECK(thrown_message([] { delivery::CityGraph::from_text("abc"); }).find("expected N and M") !=
-          std::string::npos);
+          string::npos);
     CHECK(thrown_message([] { delivery::CityGraph::from_text("-1 0"); }).find("zero or positive") !=
-          std::string::npos);
+          string::npos);
     CHECK(thrown_message([] { delivery::CityGraph::from_text("1 0\n"); }).find("reading nodes") !=
-          std::string::npos);
+          string::npos);
     CHECK(thrown_message([] { delivery::CityGraph::from_text("1 1\n0 0 0\n"); }).find("name is empty") !=
-          std::string::npos);
+          string::npos);
     CHECK(thrown_message([] { delivery::CityGraph::from_text("1 1\n0 0 0 Depot\n"); }).find("reading roads") !=
-          std::string::npos);
+          string::npos);
     CHECK(thrown_message([] {
               delivery::CityGraph::from_text("2 1\n0 0 0 A\n1 1 1 B\n0 1 0\n");
-          }).find("positive") != std::string::npos);
+          }).find("positive") != string::npos);
     CHECK(thrown_message([] {
               delivery::CityGraph::from_text("2 1\n0 0 0 A\n1 1 1 B\n0 1 -4\n");
-          }).find("positive") != std::string::npos);
+          }).find("positive") != string::npos);
     CHECK(thrown_message([] {
               delivery::CityGraph::from_text("2 1\n0 0 0 A\n1 1 1 B\n0 1 1.5\n");
-          }).find("integers") != std::string::npos);
+          }).find("integers") != string::npos);
     CHECK(thrown_message([] {
               delivery::CityGraph::from_text("2 1\n0 0 0 A\n0 2 2 Dup\n0 1 1\n");
-          }).find("duplicate node id 0") != std::string::npos);
+          }).find("duplicate node id 0") != string::npos);
     CHECK(thrown_message([] {
               delivery::CityGraph::from_text("2 1\n0 0 0 A\n2 1 1 B\n0 1 1\n");
-          }).find("outside") != std::string::npos);
+          }).find("outside") != string::npos);
     CHECK(thrown_message([] {
               delivery::CityGraph::from_text("1 1\n0 0 0 A\n0 0 1\n");
-          }).find("itself") != std::string::npos);
+          }).find("itself") != string::npos);
     CHECK(thrown_message([] {
               delivery::CityGraph::from_text("2 2\n0 0 0 A\n1 1 1 B\n0 1 1\n1 0 2\n");
-          }).find("listed twice") != std::string::npos);
+          }).find("listed twice") != string::npos);
     CHECK(thrown_message([] {
               delivery::CityGraph::from_text("2 1\n0 0 0 A\n1 1 1 B\n0 3 1\n");
-          }).find("endpoint") != std::string::npos);
+          }).find("endpoint") != string::npos);
     CHECK(thrown_message([] { delivery::CityGraph::from_text("1 0\n0 0 0 Depot\nleftover\n"); })
-              .find("extra data") != std::string::npos);
+              .find("extra data") != string::npos);
     CHECK(thrown_message([] { delivery::CityGraph::from_file("data/no_such_map.txt"); }).find("Cannot open") !=
-          std::string::npos);
+          string::npos);
 
     delivery::CityGraph graph = delivery::CityGraph::from_text("1 0\r\n0 1.5 2 Depot\r\n");
     CHECK(graph.node(0).name == "Depot");
     CHECK(graph.node(0).x == 1.5);
     CHECK(graph.road_count() == 0);
-    CHECK_THROWS_AS(graph.node(3), std::out_of_range);
-    CHECK_THROWS_AS(graph.dijkstra(0, 4), std::out_of_range);
-    CHECK(thrown_message([&] { graph.set_road_open(0, 0, false); }).find("No road") != std::string::npos);
+    CHECK_THROWS_AS(graph.node(3), out_of_range);
+    CHECK_THROWS_AS(graph.dijkstra(0, 4), out_of_range);
+    CHECK(thrown_message([&] { graph.set_road_open(0, 0, false); }).find("No road") != string::npos);
 }

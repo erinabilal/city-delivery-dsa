@@ -6,6 +6,8 @@
 #include <stdexcept>
 #include <utility>
 
+
+using namespace std;
 namespace {
 
 struct MoveOnly {
@@ -21,14 +23,16 @@ struct MoveOnly {
 
 }  // namespace
 
+// stack starts empty.
 TEST_CASE("stack starts empty") {
     delivery::Stack<int> stack;
     CHECK(stack.empty());
     CHECK(stack.size() == 0);
-    CHECK_THROWS_AS(stack.pop(), std::out_of_range);
-    CHECK_THROWS_AS(stack.top(), std::out_of_range);
+    CHECK_THROWS_AS(stack.pop(), out_of_range);
+    CHECK_THROWS_AS(stack.top(), out_of_range);
 }
 
+// stack pops in reverse push order.
 TEST_CASE("stack pops in reverse push order") {
     delivery::Stack<int> stack;
     stack.push(1);
@@ -39,7 +43,7 @@ TEST_CASE("stack pops in reverse push order") {
     CHECK(stack.pop() == 2);
     CHECK(stack.pop() == 1);
     CHECK(stack.empty());
-    CHECK_THROWS_AS(stack.pop(), std::out_of_range);
+    CHECK_THROWS_AS(stack.pop(), out_of_range);
 
     for (int i = 0; i < 1000; ++i) {
         stack.push(i);
@@ -51,6 +55,7 @@ TEST_CASE("stack pops in reverse push order") {
     CHECK(stack.empty());
 }
 
+// stack stores move-only values and destroys them.
 TEST_CASE("stack stores move-only values and destroys them") {
     delivery::Stack<MoveOnly> stack;
     stack.push(MoveOnly{4});

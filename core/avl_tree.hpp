@@ -7,246 +7,260 @@
 #include <type_traits>
 #include <utility>
 
+
+using namespace std;
 namespace delivery {
 
-// Ordered map kept as an AVL tree. A missing child has height -1 and a leaf
-// has height 0, so the balance factor is height(left) - height(right).
-// Duplicate keys are rejected: a tracking id must point at one order.
-// Depth stays logarithmic, so the recursive walks and the node destructor are safe.
-template <typename Key, typename T, typename Compare = std::less<Key>>
+// ordered map stored as an avl tree. a missing child has height -1 and a leaf
+// has height 0, so balance is height(left) minus height(right).
+// duplicate keys get rejected, since one tracking id should mean one order.
+// the tree stays short, so the recursive walks and the destructor are safe.
+template <typename Key, typename T, typename Compare = less<Key>>
 class AVLTree {
     struct Node {
-        Node(Key k, T v) : key(std::move(k)), value(std::move(v)) {}
+        Node(Key k, T v) : key(move(k)), value(move(v)) {}
 
         Key key;
         T value;
         int height = 0;
-        std::unique_ptr<Node> left;
-        std::unique_ptr<Node> right;
+        unique_ptr<Node> left;
+        unique_ptr<Node> right;
     };
 
     struct WalkResult {
-        std::unique_ptr<Node> node;
+        unique_ptr<Node> node;
         bool changed = false;
     };
 
 public:
+    // empty tree.
     AVLTree() = default;
 
-    explicit AVLTree(Compare comp) : comp_(std::move(comp)) {}
+    // empty tree with a custom key compare.
+    explicit AVLTree(Compare comp) : comp_(move(comp)) {}
 
+    // deep copy. every node is cloned.
     AVLTree(const AVLTree& other) : root_(clone(other.root_.get())), size_(other.size_), comp_(other.comp_) {}
 
-    // size_ would otherwise stay behind on the moved-from tree while its root is null.
-    AVLTree(AVLTree&& other) noexcept(std::is_nothrow_move_constructible<Compare>::value)
-        : root_(std::move(other.root_)), size_(other.size_), comp_(std::move(other.comp_)) {
+    // steal the other tree, and zero its size so it doesn't still claim those nodes.
+    AVLTree(AVLTree&& other) noexcept(is_nothrow_move_constructible<Compare>::value)
+        : root_(move(other.root_)), size_(other.size_), comp_(move(other.comp_)) {
         other.size_ = 0;
     }
 
+    // copy-and-swap assignment, so a failed copy doesn't wreck this tree.
     AVLTree& operator=(const AVLTree& other) {
         if (this != &other) {
             AVLTree copy(other);
-            *this = std::move(copy);
+            *this = move(copy);
         }
         return *this;
     }
 
-    AVLTree& operator=(AVLTree&& other) noexcept(std::is_nothrow_move_assignable<Compare>::value) {
+    // take the other tree's nodes and leave that tree empty.
+    AVLTree& operator=(AVLTree&& other) noexcept(is_nothrow_move_assignable<Compare>::value) {
         if (this != &other) {
-            root_ = std::move(other.root_);
+            root_ = move(other.root_);
             size_ = other.size_;
-            comp_ = std::move(other.comp_);
+            comp_ = move(other.comp_);
             other.size_ = 0;
         }
         return *this;
     }
 
+    // unique_ptr deletes the nodes for us.
     ~AVLTree() = default;
 
-    // O(log n). Returns false and leaves the tree unchanged when key is already present.
-    // The value argument is still consumed.
+    // insert a key. returns false and leaves the tree alone if that key is already there.
+    // the value still gets moved in, even on a duplicate.
     bool insert(Key key, T value) {
-        WalkResult result = insert_rec(std::move(root_), std::move(key), std::move(value));
-        root_ = std::move(result.node);
+        WalkResult result = insert_rec(move(root_), move(key), move(value));
+        root_ = move(result.node);
         if (result.changed) {
             ++size_;
         }
         return result.changed;
     }
 
-    // O(log n). Returns false when key is absent.
+    // remove a key. returns false if it wasn't in the tree.
     bool erase(const Key& key) {
-        WalkResult result = erase_rec(std::move(root_), key);
-        root_ = std::move(result.node);
+        WalkResult result = erase_rec(move(root_), key);
+        root_ = move(result.node);
         if (result.changed) {
             --size_;
         }
         return result.changed;
     }
 
-    // O(log n). The pointer stays valid across later inserts. erase, clear,
-    // move, and assignment invalidate it.
+    // look up a key. the pointer stays valid after later inserts, but erase,
+    // clear, move, and assignment can kill it.
     T* find(const Key& key) {
         Node* node = find_node(root_.get(), key, comp_);
         return node == nullptr ? nullptr : &node->value;
     }
 
+    // same lookup, for a tree you aren't allowed to change.
     const T* find(const Key& key) const {
         const Node* node = find_node(root_.get(), key, comp_);
         return node == nullptr ? nullptr : &node->value;
     }
 
-    // O(log n).
+    // true if the key is in the tree.
     bool contains(const Key& key) const { return find(key) != nullptr; }
 
-    // O(1). Stored on the root. An empty tree is -1.
+    // height of the root. an empty tree is -1.
     int height() const { return height_of(root_.get()); }
 
-    // O(1).
+    // true when the tree has no nodes.
     bool empty() const { return size_ == 0; }
 
-    // O(1).
-    std::size_t size() const { return size_; }
+    // how many keys are stored.
+    size_t size() const { return size_; }
 
-    // O(n). Visits keys from smallest to largest under Compare.
+    // visit keys from smallest to largest.
     template <typename Fn>
     void in_order(Fn&& fn) const {
         in_order_rec(root_.get(), fn);
     }
 
-    // O(n). Root, then left subtree, then right subtree. Tests use this to see rotations.
+    // visit the root, then the left subtree, then the right. tests use this to see rotations.
     template <typename Fn>
     void pre_order(Fn&& fn) const {
         pre_order_rec(root_.get(), fn);
     }
 
-    // O(n). Drops the whole tree.
+    // drop every node.
     void clear() {
         root_.reset();
         size_ = 0;
     }
 
-    // O(n). Checks the search order, the stored heights, the balance factors,
+    // test helper. checks search order, stored heights, balance,
     // and that the node count matches size().
     bool is_consistent() const {
-        std::size_t count = 0;
+        size_t count = 0;
         bool ok = true;
         check_rec(root_.get(), nullptr, nullptr, count, ok);
         return ok && count == size_;
     }
 
 private:
+    // height stored on a node. a missing child counts as -1.
     static int height_of(const Node* node) { return node == nullptr ? -1 : node->height; }
 
+    // recompute height from the two children.
     static void update_height(Node* node) {
-        node->height = 1 + std::max(height_of(node->left.get()), height_of(node->right.get()));
+        node->height = 1 + max(height_of(node->left.get()), height_of(node->right.get()));
     }
 
+    // positive means the left side is taller.
     static int balance_factor(const Node* node) {
         return height_of(node->left.get()) - height_of(node->right.get());
     }
 
-    // O(1). Left child becomes the subtree root.
-    static std::unique_ptr<Node> rotate_right(std::unique_ptr<Node> node) {
-        std::unique_ptr<Node> left = std::move(node->left);
-        node->left = std::move(left->right);
+    // right rotation. the left child becomes the new root of this subtree.
+    static unique_ptr<Node> rotate_right(unique_ptr<Node> node) {
+        unique_ptr<Node> left = move(node->left);
+        node->left = move(left->right);
         update_height(node.get());
-        left->right = std::move(node);
+        left->right = move(node);
         update_height(left.get());
         return left;
     }
 
-    // O(1). Right child becomes the subtree root.
-    static std::unique_ptr<Node> rotate_left(std::unique_ptr<Node> node) {
-        std::unique_ptr<Node> right = std::move(node->right);
-        node->right = std::move(right->left);
+    // left rotation. the right child becomes the new root of this subtree.
+    static unique_ptr<Node> rotate_left(unique_ptr<Node> node) {
+        unique_ptr<Node> right = move(node->right);
+        node->right = move(right->left);
         update_height(node.get());
-        right->left = std::move(node);
+        right->left = move(node);
         update_height(right.get());
         return right;
     }
 
-    // O(1). LL and RR are one rotation. LR and RL rotate the child first.
-    static std::unique_ptr<Node> rebalance(std::unique_ptr<Node> node) {
+    // fix a node whose balance went past 1. ll and rr need one rotation. lr and rl rotate the child first.
+    static unique_ptr<Node> rebalance(unique_ptr<Node> node) {
         update_height(node.get());
         const int balance = balance_factor(node.get());
         if (balance > 1) {
-            // Left side is taller. If that child leans right, this is an LR case.
+            // left side is taller. if that child leans right, rotate the child first.
             if (balance_factor(node->left.get()) < 0) {
-                node->left = rotate_left(std::move(node->left));
+                node->left = rotate_left(move(node->left));
             }
-            return rotate_right(std::move(node));
+            return rotate_right(move(node));
         }
         if (balance < -1) {
-            // Right side is taller. If that child leans left, this is an RL case.
+            // right side is taller. if that child leans left, rotate the child first.
             if (balance_factor(node->right.get()) > 0) {
-                node->right = rotate_right(std::move(node->right));
+                node->right = rotate_right(move(node->right));
             }
-            return rotate_left(std::move(node));
+            return rotate_left(move(node));
         }
         return node;
     }
 
-    WalkResult insert_rec(std::unique_ptr<Node> node, Key key, T value) {
+    // walk down, insert, then rebalance on the way back up. duplicate keys are skipped.
+    WalkResult insert_rec(unique_ptr<Node> node, Key key, T value) {
         if (node == nullptr) {
-            return WalkResult{std::make_unique<Node>(std::move(key), std::move(value)), true};
+            return WalkResult{make_unique<Node>(move(key), move(value)), true};
         }
         if (comp_(key, node->key)) {
-            WalkResult left = insert_rec(std::move(node->left), std::move(key), std::move(value));
-            node->left = std::move(left.node);
+            WalkResult left = insert_rec(move(node->left), move(key), move(value));
+            node->left = move(left.node);
             if (!left.changed) {
-                return WalkResult{std::move(node), false};
+                return WalkResult{move(node), false};
             }
         } else if (comp_(node->key, key)) {
-            WalkResult right = insert_rec(std::move(node->right), std::move(key), std::move(value));
-            node->right = std::move(right.node);
+            WalkResult right = insert_rec(move(node->right), move(key), move(value));
+            node->right = move(right.node);
             if (!right.changed) {
-                return WalkResult{std::move(node), false};
+                return WalkResult{move(node), false};
             }
         } else {
-            return WalkResult{std::move(node), false};
+            return WalkResult{move(node), false};
         }
-        return WalkResult{rebalance(std::move(node)), true};
+        return WalkResult{rebalance(move(node)), true};
     }
 
-    WalkResult erase_rec(std::unique_ptr<Node> node, const Key& key) {
+    // walk down, delete the matching node, then rebalance on the way back up.
+    WalkResult erase_rec(unique_ptr<Node> node, const Key& key) {
         if (node == nullptr) {
             return WalkResult{nullptr, false};
         }
         if (comp_(key, node->key)) {
-            WalkResult left = erase_rec(std::move(node->left), key);
-            node->left = std::move(left.node);
+            WalkResult left = erase_rec(move(node->left), key);
+            node->left = move(left.node);
             if (!left.changed) {
-                return WalkResult{std::move(node), false};
+                return WalkResult{move(node), false};
             }
         } else if (comp_(node->key, key)) {
-            WalkResult right = erase_rec(std::move(node->right), key);
-            node->right = std::move(right.node);
+            WalkResult right = erase_rec(move(node->right), key);
+            node->right = move(right.node);
             if (!right.changed) {
-                return WalkResult{std::move(node), false};
+                return WalkResult{move(node), false};
             }
         } else if (node->left == nullptr) {
-            return WalkResult{std::move(node->right), true};
+            return WalkResult{move(node->right), true};
         } else if (node->right == nullptr) {
-            return WalkResult{std::move(node->left), true};
+            return WalkResult{move(node->left), true};
         } else {
-            // Two children: copy the in-order successor into this node, then
-            // remove that successor from the right subtree. This node stays
-            // put so the rest of the tree does not have to be rewired here.
+            // two children: copy the next key into this node, then
+            // delete that next node. this node stays
+            // in place, so we don't rewire anything else.
             Node* successor = node->right.get();
             while (successor->left != nullptr) {
                 successor = successor->left.get();
             }
             node->key = successor->key;
-            node->value = std::move(successor->value);
-            WalkResult right = erase_rec(std::move(node->right), node->key);
-            node->right = std::move(right.node);
+            node->value = move(successor->value);
+            WalkResult right = erase_rec(move(node->right), node->key);
+            node->right = move(right.node);
         }
-        return WalkResult{rebalance(std::move(node)), true};
+        return WalkResult{rebalance(move(node)), true};
     }
 
-    // NodePtr is Node* or const Node*. unique_ptr::get() yields Node*, which
-    // still converts to const Node* when the tree itself is const.
+    // binary search for a key. works on both a normal tree and a const tree.
+    // unique_ptr::get() still converts when the tree itself is const.
     template <typename NodePtr>
     static NodePtr find_node(NodePtr node, const Key& key, const Compare& comp) {
         while (node != nullptr) {
@@ -261,6 +275,7 @@ private:
         return nullptr;
     }
 
+    // left, this node, right.
     template <typename Fn>
     void in_order_rec(const Node* node, Fn& fn) const {
         if (node == nullptr) {
@@ -271,6 +286,7 @@ private:
         in_order_rec(node->right.get(), fn);
     }
 
+    // this node, left, right.
     template <typename Fn>
     void pre_order_rec(const Node* node, Fn& fn) const {
         if (node == nullptr) {
@@ -281,7 +297,8 @@ private:
         pre_order_rec(node->right.get(), fn);
     }
 
-    int check_rec(const Node* node, const Key* lower, const Key* upper, std::size_t& count, bool& ok) const {
+    // check one subtree and return the height we recomputed.
+    int check_rec(const Node* node, const Key* lower, const Key* upper, size_t& count, bool& ok) const {
         if (node == nullptr) {
             return -1;
         }
@@ -294,7 +311,7 @@ private:
         }
         const int left_height = check_rec(node->left.get(), lower, &node->key, count, ok);
         const int right_height = check_rec(node->right.get(), &node->key, upper, count, ok);
-        const int height = 1 + std::max(left_height, right_height);
+        const int height = 1 + max(left_height, right_height);
         if (node->height != height) {
             ok = false;
         }
@@ -305,19 +322,20 @@ private:
         return height;
     }
 
-    static std::unique_ptr<Node> clone(const Node* node) {
+    // copy a subtree, used by the copy constructor.
+    static unique_ptr<Node> clone(const Node* node) {
         if (node == nullptr) {
             return nullptr;
         }
-        auto copy = std::make_unique<Node>(node->key, node->value);
+        auto copy = make_unique<Node>(node->key, node->value);
         copy->height = node->height;
         copy->left = clone(node->left.get());
         copy->right = clone(node->right.get());
         return copy;
     }
 
-    std::unique_ptr<Node> root_;
-    std::size_t size_ = 0;
+    unique_ptr<Node> root_;
+    size_t size_ = 0;
     Compare comp_{};
 };
 

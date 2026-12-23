@@ -12,41 +12,46 @@
 #include <utility>
 #include <vector>
 
+
+using namespace std;
 namespace delivery {
 namespace {
 
-void trim(std::string& text) {
-    std::size_t begin = 0;
+// cut spaces off both ends.
+void trim(string& text) {
+    size_t begin = 0;
     while (begin < text.size() &&
-           std::isspace(static_cast<unsigned char>(text[begin])) != 0) {
+           isspace(static_cast<unsigned char>(text[begin])) != 0) {
         ++begin;
     }
-    std::size_t end = text.size();
-    while (end > begin && std::isspace(static_cast<unsigned char>(text[end - 1])) != 0) {
+    size_t end = text.size();
+    while (end > begin && isspace(static_cast<unsigned char>(text[end - 1])) != 0) {
         --end;
     }
     text = text.substr(begin, end - begin);
 }
 
-bool digits_only(const std::string& text, bool allow_sign) {
+// true if the text is only digits, with an optional sign.
+bool digits_only(const string& text, bool allow_sign) {
     if (text.empty()) {
         return false;
     }
-    std::size_t index = 0;
+    size_t index = 0;
     if (allow_sign && (text[0] == '+' || text[0] == '-')) {
         index = 1;
         if (text.size() == 1) {
             return false;
         }
     }
-    for (std::size_t i = index; i < text.size(); ++i) {
-        if (std::isdigit(static_cast<unsigned char>(text[i])) == 0) {
+    for (size_t i = index; i < text.size(); ++i) {
+        if (isdigit(static_cast<unsigned char>(text[i])) == 0) {
             return false;
         }
     }
     return true;
 }
 
+// short name for one log event.
 const char* log_kind_name(LogKind kind) {
     switch (kind) {
     case LogKind::Accepted:
@@ -65,12 +70,13 @@ const char* log_kind_name(LogKind kind) {
     return "Unknown";
 }
 
-std::string csv_field(const std::string& text) {
-    const bool special = text.find_first_of(",\"\n\r") != std::string::npos;
+// quote a csv field if it contains a comma or a quote.
+string csv_field(const string& text) {
+    const bool special = text.find_first_of(",\"\n\r") != string::npos;
     if (!special) {
         return text;
     }
-    std::string quoted = "\"";
+    string quoted = "\"";
     for (char ch : text) {
         if (ch == '"') {
             quoted += "\"\"";
@@ -82,7 +88,8 @@ std::string csv_field(const std::string& text) {
     return quoted;
 }
 
-std::string fixed_digits(double value, int digits) {
+// format a number with a fixed number of decimals.
+string fixed_digits(double value, int digits) {
     if (value < 0) {
         value = 0;
     }
@@ -92,9 +99,9 @@ std::string fixed_digits(double value, int digits) {
     }
     const auto scaled = static_cast<long long>(value * scale + 0.5);
     const auto div = static_cast<long long>(scale);
-    std::string text = std::to_string(scaled / div);
+    string text = to_string(scaled / div);
     text.push_back('.');
-    std::string tail = std::to_string(scaled % div);
+    string tail = to_string(scaled % div);
     while (static_cast<int>(tail.size()) < digits) {
         tail.insert(tail.begin(), '0');
     }
@@ -102,8 +109,9 @@ std::string fixed_digits(double value, int digits) {
     return text;
 }
 
-void write_ids(std::ostream& out, const std::vector<int>& ids) {
-    for (std::size_t i = 0; i < ids.size(); ++i) {
+// print a list of ids separated by spaces.
+void write_ids(ostream& out, const vector<int>& ids) {
+    for (size_t i = 0; i < ids.size(); ++i) {
         if (i != 0) {
             out << ' ';
         }
@@ -113,13 +121,15 @@ void write_ids(std::ostream& out, const std::vector<int>& ids) {
 
 }  // namespace
 
-Console::Console(std::istream& in, std::ostream& out) : in_(in), out_(out) {}
+// remember the streams. no map is loaded yet.
+Console::Console(istream& in, ostream& out) : in_(in), out_(out) {}
 
+// menu loop until quit or end of input.
 void Console::run() {
     out_ << "City delivery. Choose a number. Each answer goes on its own line.\n";
     while (!eof_) {
         print_menu();
-        std::string choice;
+        string choice;
         if (read_line("> ", choice) != Read::Ok) {
             break;
         }
@@ -163,12 +173,13 @@ void Console::run() {
             } else {
                 out_ << "Unknown command.\n";
             }
-        } catch (const std::exception& ex) {
+        } catch (const exception& ex) {
             out_ << ex.what() << '\n';
         }
     }
 }
 
+// show the choices and the current clock.
 void Console::print_menu() {
     if (sim_) {
         out_ << "Time " << sim_->time() << ". Trucks " << sim_->truck_count() << ". Orders "
@@ -195,9 +206,10 @@ void Console::print_menu() {
          << "0  Quit\n";
 }
 
-Console::Read Console::read_line(const char* prompt, std::string& line) {
-    out_ << prompt << std::flush;
-    if (!std::getline(in_, line)) {
+// prompt, then read one full line.
+Console::Read Console::read_line(const char* prompt, string& line) {
+    out_ << prompt << flush;
+    if (!getline(in_, line)) {
         eof_ = true;
         return Read::End;
     }
@@ -205,8 +217,9 @@ Console::Read Console::read_line(const char* prompt, std::string& line) {
     return Read::Ok;
 }
 
+// keep asking until the line is an integer, or input ends.
 Console::Read Console::read_int(const char* prompt, int& value) {
-    std::string line;
+    string line;
     const Read read = read_line(prompt, line);
     if (read != Read::Ok) {
         return read;
@@ -216,21 +229,22 @@ Console::Read Console::read_int(const char* prompt, int& value) {
         return Read::Bad;
     }
     try {
-        const long parsed = std::stol(line);
-        if (parsed < std::numeric_limits<int>::min() || parsed > std::numeric_limits<int>::max()) {
+        const long parsed = stol(line);
+        if (parsed < numeric_limits<int>::min() || parsed > numeric_limits<int>::max()) {
             out_ << "Enter a whole number.\n";
             return Read::Bad;
         }
         value = static_cast<int>(parsed);
         return Read::Ok;
-    } catch (const std::exception&) {
+    } catch (const exception&) {
         out_ << "Enter a whole number.\n";
         return Read::Bad;
     }
 }
 
-Console::Read Console::read_u32(const char* prompt, std::uint32_t& value) {
-    std::string line;
+// same, for an unsigned seed.
+Console::Read Console::read_u32(const char* prompt, uint32_t& value) {
+    string line;
     const Read read = read_line(prompt, line);
     if (read != Read::Ok) {
         return read;
@@ -240,19 +254,20 @@ Console::Read Console::read_u32(const char* prompt, std::uint32_t& value) {
         return Read::Bad;
     }
     try {
-        const unsigned long parsed = std::stoul(line);
+        const unsigned long parsed = stoul(line);
         if (parsed > 4294967295UL) {
             out_ << "Enter a whole number from 0 to 4294967295.\n";
             return Read::Bad;
         }
-        value = static_cast<std::uint32_t>(parsed);
+        value = static_cast<uint32_t>(parsed);
         return Read::Ok;
-    } catch (const std::exception&) {
+    } catch (const exception&) {
         out_ << "Enter a whole number from 0 to 4294967295.\n";
         return Read::Bad;
     }
 }
 
+// complain if the user tries an action before loading a map.
 bool Console::ready() {
     if (!sim_) {
         out_ << "Load a map first.\n";
@@ -261,6 +276,7 @@ bool Console::ready() {
     return true;
 }
 
+// count how many orders are pending, in transit, delivered, and delayed.
 void Console::count_states(int& pending, int& transit, int& delivered, int& delayed) const {
     pending = 0;
     transit = 0;
@@ -284,6 +300,7 @@ void Console::count_states(int& pending, int& transit, int& delivered, int& dela
     }
 }
 
+// one order line for the console.
 void Console::print_order(const Order& order, bool with_times) {
     out_ << order.tracking_id << "  " << order.sender << " -> " << order.recipient << "  weight "
          << order.weight << "  priority " << order.priority << "  dest " << order.destination
@@ -305,8 +322,9 @@ void Console::print_order(const Order& order, bool with_times) {
     out_ << '\n';
 }
 
+// load the map file and create the simulation.
 void Console::load_map() {
-    std::string path;
+    string path;
     if (read_line("Map file:\n", path) != Read::Ok) {
         return;
     }
@@ -314,13 +332,14 @@ void Console::load_map() {
     if (read_int("Depot id:\n", depot) != Read::Ok) {
         return;
     }
-    auto next = std::make_unique<Simulation>(CityGraph::from_file(path), depot);
+    auto next = make_unique<Simulation>(CityGraph::from_file(path), depot);
     const int corners = next->city().node_count();
-    const std::string name = next->city().node(depot).name;
-    sim_ = std::move(next);
+    const string name = next->city().node(depot).name;
+    sim_ = move(next);
     out_ << "Loaded " << corners << " corners. Depot " << depot << " (" << name << ").\n";
 }
 
+// read a capacity and add the truck.
 void Console::add_truck() {
     if (!ready()) {
         return;
@@ -333,12 +352,13 @@ void Console::add_truck() {
     out_ << "Truck " << sim_->truck_count() << " capacity " << capacity << ".\n";
 }
 
+// read the order fields and accept them.
 void Console::add_order() {
     if (!ready()) {
         return;
     }
-    std::string sender;
-    std::string recipient;
+    string sender;
+    string recipient;
     if (read_line("Sender:\n", sender) != Read::Ok) {
         return;
     }
@@ -361,11 +381,12 @@ void Console::add_order() {
     out_ << "Accepted order " << id << ".\n";
 }
 
+// read a path and load that order file.
 void Console::load_orders() {
     if (!ready()) {
         return;
     }
-    std::string path;
+    string path;
     if (read_line("Orders file:\n", path) != Read::Ok) {
         return;
     }
@@ -374,6 +395,7 @@ void Console::load_orders() {
     out_ << "Loaded " << (sim_->orders().order_count() - before) << " orders.\n";
 }
 
+// dispatch, then show how the two route methods compared.
 void Console::dispatch() {
     if (!ready()) {
         return;
@@ -384,6 +406,7 @@ void Console::dispatch() {
     print_comparison();
 }
 
+// one simulation minute.
 void Console::step_once() {
     if (!ready()) {
         return;
@@ -392,6 +415,7 @@ void Console::step_once() {
     out_ << "Time is " << sim_->time() << ".\n";
 }
 
+// menu loop until quit or end of input.
 void Console::run_until_idle() {
     if (!ready()) {
         return;
@@ -454,6 +478,7 @@ void Console::run_until_idle() {
     out_ << ".\n";
 }
 
+// dump truck reports.
 void Console::show_trucks() {
     if (!ready()) {
         return;
@@ -479,6 +504,7 @@ void Console::show_trucks() {
     }
 }
 
+// dump every order.
 void Console::show_orders() {
     if (!ready()) {
         return;
@@ -496,6 +522,7 @@ void Console::show_orders() {
     }
 }
 
+// find and print one order.
 void Console::search_order() {
     if (!ready()) {
         return;
@@ -512,6 +539,7 @@ void Console::search_order() {
     print_order(*order, true);
 }
 
+// print the linked-list log.
 void Console::show_log() {
     if (!ready()) {
         return;
@@ -526,17 +554,18 @@ void Console::show_log() {
     }
 }
 
+// save that log as csv.
 void Console::save_log() {
     if (!ready()) {
         return;
     }
-    std::string path;
+    string path;
     if (read_line("Log file:\n", path) != Read::Ok) {
         return;
     }
-    std::ofstream file(path);
+    ofstream file(path);
     if (!file) {
-        throw std::runtime_error("Cannot write file: " + path);
+        throw runtime_error("Cannot write file: " + path);
     }
     file << "time,tracking_id,event,note\n";
     int lines = 0;
@@ -546,18 +575,19 @@ void Console::save_log() {
         ++lines;
     }
     if (!file) {
-        throw std::runtime_error("Cannot write file: " + path);
+        throw runtime_error("Cannot write file: " + path);
     }
     out_ << "Saved " << lines << " log lines to " << path << ".\n";
 }
 
+// generate a city and write the two files.
 void Console::generate() {
-    std::uint32_t seed = 0;
+    uint32_t seed = 0;
     int nodes = 0;
     int orders = 0;
     int capacity = 0;
-    std::string map_path;
-    std::string orders_path;
+    string map_path;
+    string orders_path;
     if (read_u32("Seed:\n", seed) != Read::Ok) {
         return;
     }
@@ -583,13 +613,14 @@ void Console::generate() {
     if (capacity == 0) {
         return;
     }
-    auto next = std::make_unique<Simulation>(CityGraph::from_text(city.map_text), 0);
+    auto next = make_unique<Simulation>(CityGraph::from_text(city.map_text), 0);
     next->add_truck(capacity);
     next->load_orders_text(city.orders_text);
-    sim_ = std::move(next);
+    sim_ = move(next);
     out_ << "Loaded the generated city. Depot 0 (Depot). Truck capacity " << capacity << ".\n";
 }
 
+// ask which route method to use.
 void Console::choose_method() {
     if (!ready()) {
         return;
@@ -609,6 +640,7 @@ void Console::choose_method() {
     }
 }
 
+// ask for two corners and open or close that road.
 void Console::set_road(bool open) {
     if (!ready()) {
         return;
@@ -626,6 +658,7 @@ void Console::set_road(bool open) {
          << " to " << sim_->city().node(to).name << ".\n";
 }
 
+// show cost and time for both route methods.
 void Console::print_comparison() {
     const RouteComparison& both = sim_->comparison();
     if (!both.ready) {

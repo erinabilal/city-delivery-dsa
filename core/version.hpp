@@ -1,7 +1,9 @@
 #pragma once
 
-// Smoke-test anchor for the include path. The numbers match project() in
-// the root CMakeLists.txt (0.1.0).
+using namespace std;
+
+// smoke-test anchor for the include path. the numbers match project() in
+// the root cmakelists.txt (0.1.0).
 namespace delivery {
 
 inline constexpr int kVersionMajor = 0;

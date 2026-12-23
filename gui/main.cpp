@@ -2,6 +2,8 @@
 #include "samples.hpp"
 #include "simulation.hpp"
 
+
+using namespace std;
 #define WIN32_LEAN_AND_MEAN
 #define NOMINMAX
 #include <windows.h>
@@ -21,6 +23,7 @@
 
 namespace {
 
+// tell windows we'll scale ourselves instead of getting a blurry stretch.
 void enable_dpi_awareness() {
     HMODULE user32 = GetModuleHandleA("user32.dll");
     if (user32 != nullptr) {
@@ -33,6 +36,7 @@ void enable_dpi_awareness() {
     SetProcessDPIAware();
 }
 
+// dpi of this window, with a couple of fallbacks.
 UINT query_dpi(HWND hwnd) {
     HMODULE user32 = GetModuleHandleA("user32.dll");
     if (user32 != nullptr) {
@@ -61,6 +65,7 @@ UINT query_dpi(HWND hwnd) {
     return dpi > 0 ? static_cast<UINT>(dpi) : 96;
 }
 
+// usable screen area, minus the taskbar.
 RECT work_area_for(HWND hwnd) {
     RECT work{};
     MONITORINFO info{};
@@ -93,6 +98,7 @@ enum class Act {
 
 enum class Recipe { Empty, Demo, Generated };
 
+// true for actions that live in the side form.
 bool side_action(Act act) {
     return act == Act::Order || act == Act::Truck || act == Act::Generate || act == Act::Find;
 }
@@ -103,6 +109,7 @@ struct Rect {
     int w = 0;
     int h = 0;
 
+    // true if a click landed inside this rectangle.
     bool contains(int px, int py) const {
         return px >= x && py >= y && px < x + w && py < y + h;
     }
@@ -122,7 +129,7 @@ struct Button {
 };
 
 struct FieldBox {
-    std::string* value = nullptr;
+    string* value = nullptr;
     const char* label = "";
     bool numeric = false;
     int x = 0;
@@ -146,9 +153,10 @@ struct HitRow {
     int y = 0;
     int w = 0;
     int h = 0;
-    std::string label;
+    string label;
 };
 
+// label for one log kind.
 const char* kind_name(delivery::LogKind kind) {
     switch (kind) {
     case delivery::LogKind::Accepted:
@@ -167,6 +175,7 @@ const char* kind_name(delivery::LogKind kind) {
     return "";
 }
 
+// how far a click is from a road segment.
 double segment_distance(double px, double py, double ax, double ay, double bx, double by) {
     const double dx = bx - ax;
     const double dy = by - ay;
@@ -183,22 +192,24 @@ double segment_distance(double px, double py, double ax, double ay, double bx, d
     }
     const double qx = ax + t * dx;
     const double qy = ay + t * dy;
-    return std::hypot(px - qx, py - qy);
+    return hypot(px - qx, py - qy);
 }
 
-std::string join_ids(const std::vector<int>& ids) {
-    std::string text;
-    for (std::size_t i = 0; i < ids.size(); ++i) {
+// turn a list of ids into a space-separated string.
+string join_ids(const vector<int>& ids) {
+    string text;
+    for (size_t i = 0; i < ids.size(); ++i) {
         if (i != 0) {
             text.push_back(' ');
         }
-        text += std::to_string(ids[i]);
+        text += to_string(ids[i]);
     }
     return text;
 }
 
 class Desk {
 public:
+    // set the grey palette used by the window.
     Desk() {
         bg = RGB(228, 228, 228);
         panel = RGB(242, 242, 242);
@@ -216,11 +227,13 @@ public:
         status = "Load the demo, or generate a city.";
     }
 
+    // remember the window handle.
     void attach(HWND window) {
         hwnd = window;
         refresh_scale();
     }
 
+    // store the new size and rebuild the layout.
     void resize(int next_width, int next_height) {
         if (next_width < 640) {
             next_width = 640;
@@ -233,40 +246,43 @@ public:
         refresh_scale();
     }
 
+    // scale a design pixel by the current ui scale.
     int scaled(int value) const {
-        const int out = static_cast<int>(std::lround(static_cast<double>(value) * ui_scale));
+        const int out = static_cast<int>(lround(static_cast<double>(value) * ui_scale));
         return out < 1 ? 1 : out;
     }
 
+    // pick a ui scale from dpi, window size, and screen size.
     void refresh_scale() {
         dpi = static_cast<int>(query_dpi(hwnd));
         const double dpi_scale = static_cast<double>(dpi) / 96.0;
         const RECT work = work_area_for(hwnd);
-        const int screen_w = std::max(1, static_cast<int>(work.right - work.left));
-        const int screen_h = std::max(1, static_cast<int>(work.bottom - work.top));
-        const double window_scale = std::min(static_cast<double>(width) / 1100.0,
+        const int screen_w = max(1, static_cast<int>(work.right - work.left));
+        const int screen_h = max(1, static_cast<int>(work.bottom - work.top));
+        const double window_scale = min(static_cast<double>(width) / 1100.0,
                                              static_cast<double>(height) / 700.0);
-        const double screen_fit = std::min(static_cast<double>(screen_w) / 1280.0,
+        const double screen_fit = min(static_cast<double>(screen_w) / 1280.0,
                                            static_cast<double>(screen_h) / 800.0);
-        const double monitor_fit = std::min(static_cast<double>(screen_w) / 1100.0,
+        const double monitor_fit = min(static_cast<double>(screen_w) / 1100.0,
                                             static_cast<double>(screen_h) / 700.0);
         ui_scale = dpi_scale;
         if (dpi_scale <= 1.05 && screen_fit > 1.15) {
-            ui_scale = std::min(std::max(ui_scale, screen_fit), 1.45);
+            ui_scale = min(max(ui_scale, screen_fit), 1.45);
         }
-        const double fit_scale = std::min(std::max(0.85, window_scale), std::max(0.85, monitor_fit));
-        ui_scale = std::min(ui_scale, fit_scale);
+        const double fit_scale = min(max(0.85, window_scale), max(0.85, monitor_fit));
+        ui_scale = min(ui_scale, fit_scale);
         if (ui_scale < 0.85) {
             ui_scale = 0.85;
         }
         if (ui_scale > 2.5) {
             ui_scale = 2.5;
         }
-        font_px = std::max(16, scaled(17));
-        row_h = std::max(font_px + scaled(4), scaled(20));
+        font_px = max(16, scaled(17));
+        row_h = max(font_px + scaled(4), scaled(20));
         text_lift = font_px - scaled(3);
     }
 
+    // how many table rows we want visible.
     int wanted_table_rows() const {
         if (height >= 900) {
             return 5;
@@ -277,6 +293,7 @@ public:
         return 2;
     }
 
+    // shrink the scale a bit if the side panel would clip.
     void fit_scale_to_panel() {
         for (int attempt = 0; attempt < 12; ++attempt) {
             place();
@@ -289,12 +306,13 @@ public:
             if (ui_scale < 1.0) {
                 ui_scale = 1.0;
             }
-            font_px = std::max(16, scaled(17));
-            row_h = std::max(font_px + scaled(4), scaled(20));
+            font_px = max(16, scaled(17));
+            row_h = max(font_px + scaled(4), scaled(20));
             text_lift = font_px - scaled(3);
         }
     }
 
+    // draw the whole window into an offscreen buffer, then blit it.
     void paint(HDC window_dc) {
         HDC mem = CreateCompatibleDC(window_dc);
         HBITMAP bitmap = CreateCompatibleBitmap(window_dc, width, height);
@@ -314,7 +332,7 @@ public:
         fill(0, 0, width, height, bg);
         fill(0, toolbar_bottom, width, status_bottom - toolbar_bottom, status_bg);
         draw_text(scaled(10), status_bottom - scaled(8), status, white);
-        fill(0, content_top, side_width, std::max(0, table_top - content_top), panel);
+        fill(0, content_top, side_width, max(0, table_top - content_top), panel);
         fill(map.x, map.y, map.w, map.h, paper);
         stroke(map.x, map.y, map.w, map.h, line);
         fill(truck_panel.x, truck_panel.y, truck_panel.w, truck_panel.h, panel);
@@ -329,7 +347,7 @@ public:
                 draw_button(button);
             }
         }
-        for (std::size_t i = 0; i < fields.size(); ++i) {
+        for (size_t i = 0; i < fields.size(); ++i) {
             draw_field(fields[i], static_cast<int>(i) == focus);
         }
         draw_truck_rows();
@@ -354,6 +372,7 @@ public:
         dc = nullptr;
     }
 
+    // handle a click or wheel over the window.
     void on_button(int px, int py, int button) {
         refresh_scale();
         fit_scale_to_panel();
@@ -372,7 +391,7 @@ public:
             return;
         }
         focus = -1;
-        for (std::size_t i = 0; i < fields.size(); ++i) {
+        for (size_t i = 0; i < fields.size(); ++i) {
             const FieldBox& box = fields[i];
             if (box.y + box.h <= content_top || box.y >= table_top) {
                 continue;
@@ -409,11 +428,12 @@ public:
         }
     }
 
+    // type into the focused field.
     void on_char(char typed) {
         if (focus < 0 || focus >= static_cast<int>(fields.size())) {
             return;
         }
-        FieldBox& box = fields[static_cast<std::size_t>(focus)];
+        FieldBox& box = fields[static_cast<size_t>(focus)];
         if (typed == '\b') {
             if (!box.value->empty()) {
                 box.value->pop_back();
@@ -428,6 +448,7 @@ public:
         }
     }
 
+    // advance the simulation while play is on.
     void tick() {
         if (!playing || sim == nullptr) {
             playing = false;
@@ -445,7 +466,7 @@ public:
         }
         try {
             sim->step();
-        } catch (const std::exception& ex) {
+        } catch (const exception& ex) {
             playing = false;
             notify(ex.what());
             return;
@@ -462,12 +483,14 @@ public:
     bool playing = false;
     int hovered = -1;
 
+    // highlight the button under the mouse.
     int update_hover(int px, int py) {
         place();
         fit();
         return pick_map(px, py).node;
     }
 
+    // notice when a truck starts waiting on a closed road.
     bool refresh_alert() {
         if (alert.empty()) {
             return false;
@@ -478,12 +501,13 @@ public:
         return true;
     }
 
+    // how long to wait between animation frames.
     int frame_wait_ms() const {
         if (!playing) {
             return 200;
         }
-        const int slice = 420 / std::max(1, speed);
-        return std::max(40, slice);
+        const int slice = 420 / max(1, speed);
+        return max(40, slice);
     }
 
 private:
@@ -501,6 +525,7 @@ private:
         bool ready = false;
     };
 
+    // fill a rectangle.
     void fill(int x, int y, int w, int h, COLORREF pixel) {
         if (w <= 0 || h <= 0 || dc == nullptr) {
             return;
@@ -511,6 +536,7 @@ private:
         DeleteObject(brush);
     }
 
+    // outline a rectangle.
     void stroke(int x, int y, int w, int h, COLORREF pixel) {
         if (w <= 0 || h <= 0 || dc == nullptr) {
             return;
@@ -524,7 +550,8 @@ private:
         DeleteObject(pen);
     }
 
-    void draw_text(int x, int y, const std::string& text, COLORREF pixel) {
+    // draw one line of text.
+    void draw_text(int x, int y, const string& text, COLORREF pixel) {
         if (text.empty() || dc == nullptr) {
             return;
         }
@@ -533,15 +560,17 @@ private:
         TextOutA(dc, x, y - text_lift, text.c_str(), static_cast<int>(text.size()));
     }
 
+    // pixel width of a string in the current font.
     int text_width(const char* text) const {
         if (dc == nullptr) {
-            return static_cast<int>(std::strlen(text)) * std::max(7, font_px / 2);
+            return static_cast<int>(strlen(text)) * max(7, font_px / 2);
         }
         SIZE size{};
-        GetTextExtentPoint32A(dc, text, static_cast<int>(std::strlen(text)), &size);
+        GetTextExtentPoint32A(dc, text, static_cast<int>(strlen(text)), &size);
         return size.cx;
     }
 
+    // lay out buttons, fields, the map, and the table.
     void place() {
         buttons.clear();
         fields.clear();
@@ -549,15 +578,15 @@ private:
         truck_rows.clear();
 
         const int pad = scaled(8);
-        const int btn_h = std::max(scaled(28), font_px + scaled(10));
+        const int btn_h = max(scaled(28), font_px + scaled(10));
         toolbar_bottom = pad + btn_h + pad;
-        status_bottom = toolbar_bottom + std::max(scaled(26), font_px + scaled(8));
+        status_bottom = toolbar_bottom + max(scaled(26), font_px + scaled(8));
         content_top = status_bottom + scaled(8);
-        side_width = std::min(width * 34 / 100, std::max(scaled(300), width * 24 / 100));
-        right_width = std::min(width * 34 / 100, std::max(scaled(320), width * 24 / 100));
+        side_width = min(width * 34 / 100, max(scaled(300), width * 24 / 100));
+        right_width = min(width * 34 / 100, max(scaled(320), width * 24 / 100));
         if (side_width + right_width + scaled(220) > width) {
-            side_width = std::max(scaled(240), width * 28 / 100);
-            right_width = std::max(scaled(240), width * 26 / 100);
+            side_width = max(scaled(240), width * 28 / 100);
+            right_width = max(scaled(240), width * 26 / 100);
         }
 
         auto button = [this, btn_h](Act act, int x, int y, int w) { buttons.push_back(Button{act, x, y, w, btn_h}); };
@@ -573,9 +602,9 @@ private:
         int tool_x = pad;
         const int tool_y = pad;
         auto tool = [&](Act act, int min_w) {
-            const int w = std::max(scaled(28), static_cast<int>(std::lround(scaled(min_w) * tool_fit)));
+            const int w = max(scaled(28), static_cast<int>(lround(scaled(min_w) * tool_fit)));
             button(act, tool_x, tool_y, w);
-            tool_x += w + std::max(2, static_cast<int>(std::lround(scaled(6) * tool_fit)));
+            tool_x += w + max(2, static_cast<int>(lround(scaled(6) * tool_fit)));
         };
         tool(Act::Demo, 108);
         tool(Act::Dispatch, 96);
@@ -587,7 +616,7 @@ private:
         tool(Act::Speed, 60);
 
         auto layout_form = [&](bool hints, bool tight) {
-            buttons.erase(std::remove_if(buttons.begin(), buttons.end(),
+            buttons.erase(remove_if(buttons.begin(), buttons.end(),
                                          [](const Button& item) { return side_action(item.act); }),
                           buttons.end());
             fields.clear();
@@ -597,7 +626,7 @@ private:
             const int x = scaled(10);
             const int card_w = side_width - scaled(22);
             const int label_w = scaled(108);
-            const int field_h = std::max(scaled(tight ? 22 : 24), font_px + scaled(tight ? 4 : 6));
+            const int field_h = max(scaled(tight ? 22 : 24), font_px + scaled(tight ? 4 : 6));
             const int field_step = field_h + scaled(tight ? 3 : 6);
             int y = content_top + scaled(tight ? 3 : 6);
             auto begin = [&](const char* title, const char* hint) {
@@ -608,9 +637,9 @@ private:
                 section.y = y;
                 section.w = card_w;
                 sections.push_back(section);
-                y += std::max(scaled(tight ? 22 : 26), font_px + scaled(tight ? 6 : 8));
+                y += max(scaled(tight ? 22 : 26), font_px + scaled(tight ? 6 : 8));
                 if (hints && hint[0] != '\0') {
-                    y += std::max(scaled(16), font_px + scaled(2));
+                    y += max(scaled(16), font_px + scaled(2));
                 }
             };
             auto end = [&]() {
@@ -619,7 +648,7 @@ private:
                 }
                 y += scaled(tight ? 6 : 10);
             };
-            auto field = [&](std::string* value, const char* label, bool numeric) {
+            auto field = [&](string* value, const char* label, bool numeric) {
                 fields.push_back(FieldBox{value, label, numeric, x + label_w, y, card_w - label_w - scaled(12), field_h});
                 y += field_step;
             };
@@ -642,7 +671,7 @@ private:
             y += btn_h + scaled(tight ? 4 : 8);
             if (sim != nullptr) {
                 for (const delivery::TruckReport& truck : sim->reports()) {
-                    std::string label = "Truck " + std::to_string(truck.id) + "   ";
+                    string label = "Truck " + to_string(truck.id) + "   ";
                     if (truck.waiting) {
                         label += "waiting";
                     } else if (truck.on_road) {
@@ -651,7 +680,7 @@ private:
                         label += "idle";
                     }
                     const int carried = static_cast<int>(truck.packages_top_to_bottom.size());
-                    label += "   " + std::to_string(carried);
+                    label += "   " + to_string(carried);
                     label += carried == 1 ? " package" : " packages";
                     truck_rows.push_back(HitRow{truck.id, x + scaled(8), y, card_w - scaled(16), row_h, label});
                     y += row_h + scaled(2);
@@ -680,7 +709,7 @@ private:
 
         auto table_band = [&](int rows) { return btn_h + pad * 3 + row_h * rows; };
         auto split_panels = [&]() {
-            const int room = std::max(1, height - content_top);
+            const int room = max(1, height - content_top);
             const int side_need = side_content_h + scaled(4);
             const int min_table = table_band(2);
             const int min_map = scaled(150);
@@ -688,12 +717,12 @@ private:
             if (table_h < min_table) {
                 table_h = min_table;
             }
-            const int max_table = std::max(table_band(6), room * 30 / 100);
+            const int max_table = max(table_band(6), room * 30 / 100);
             if (table_h > max_table) {
                 table_h = max_table;
             }
             if (table_h > room - min_map) {
-                table_h = std::max(min_table, room - min_map);
+                table_h = max(min_table, room - min_map);
             }
             table_top = height - table_h;
             if (table_top < content_top + scaled(100)) {
@@ -702,7 +731,7 @@ private:
         };
 
         auto table_rows = [&]() {
-            const int band = std::max(0, height - table_top - btn_h - pad * 3);
+            const int band = max(0, height - table_top - btn_h - pad * 3);
             return row_h > 0 ? band / row_h : 0;
         };
         layout_form(true, false);
@@ -716,15 +745,15 @@ private:
             split_panels();
         }
         if (side_content_h <= table_top - content_top && table_rows() < wanted_table_rows()) {
-            const int room = std::max(1, height - content_top);
+            const int room = max(1, height - content_top);
             const int want = table_band(wanted_table_rows());
             if (side_content_h + scaled(4) + want <= room) {
                 table_top = height - want;
             }
         }
 
-        const int visible_side = std::max(1, table_top - content_top);
-        const int max_side_scroll = std::max(0, side_content_h - visible_side);
+        const int visible_side = max(1, table_top - content_top);
+        const int max_side_scroll = max(0, side_content_h - visible_side);
         if (side_scroll < 0) {
             side_scroll = 0;
         }
@@ -775,23 +804,25 @@ private:
         }
     }
 
+    // draw the side-panel scrollbar.
     void draw_side_scroll() {
         const int visible = table_top - content_top;
         if (visible <= 0 || side_content_h <= visible) {
             return;
         }
-        const int track_w = std::max(4, scaled(6));
+        const int track_w = max(4, scaled(6));
         const int track_x = side_width - track_w - scaled(3);
         const int track_y = content_top + scaled(4);
-        const int track_h = std::max(scaled(24), visible - scaled(8));
+        const int track_h = max(scaled(24), visible - scaled(8));
         fill(track_x, track_y, track_w, track_h, RGB(214, 214, 214));
-        const int thumb_h = std::max(scaled(22), track_h * visible / side_content_h);
-        const int max_scroll = std::max(1, side_content_h - visible);
-        const int travel = std::max(0, track_h - thumb_h);
+        const int thumb_h = max(scaled(22), track_h * visible / side_content_h);
+        const int max_scroll = max(1, side_content_h - visible);
+        const int travel = max(0, track_h - thumb_h);
         const int thumb_y = track_y + side_scroll * travel / max_scroll;
         fill(track_x, thumb_y, track_w, thumb_h, route);
     }
 
+    // draw the side-panel section titles.
     void draw_sections() {
         for (const Section& section : sections) {
             if (section.h <= 0) {
@@ -799,15 +830,16 @@ private:
             }
             fill(section.x, section.y, section.w, section.h, paper);
             stroke(section.x, section.y, section.w, section.h, line);
-            fill(section.x + 1, section.y + 1, section.w - 2, std::max(scaled(22), font_px + scaled(6)), route);
+            fill(section.x + 1, section.y + 1, section.w - 2, max(scaled(22), font_px + scaled(6)), route);
             draw_text(section.x + scaled(8), section.y + font_px, section.title, white);
             if (section.hint != nullptr && section.hint[0] != '\0') {
-                draw_text(section.x + scaled(8), section.y + font_px + std::max(scaled(22), font_px + scaled(6)),
+                draw_text(section.x + scaled(8), section.y + font_px + max(scaled(22), font_px + scaled(6)),
                           section.hint, muted);
             }
         }
     }
 
+    // draw the clickable truck list.
     void draw_truck_rows() {
         for (const HitRow& row : truck_rows) {
             if (row.id == selected_truck) {
@@ -818,6 +850,7 @@ private:
         }
     }
 
+    // whether a button should look available.
     bool active(Act act) const {
         if (act == Act::Nearest) {
             return method == delivery::RouteMethod::NearestNeighbour;
@@ -840,6 +873,7 @@ private:
         return false;
     }
 
+    // button label, including play/pause and speed.
     const char* caption(Act act) const {
         switch (act) {
         case Act::Demo:
@@ -876,16 +910,18 @@ private:
         return "";
     }
 
+    // draw one button.
     void draw_button(const Button& button) {
         const bool on = active(button.act);
         fill(button.x, button.y, button.w, button.h, on ? route : button_face);
         stroke(button.x, button.y, button.w, button.h, on ? route : line);
         const char* label = caption(button.act);
         const int tw = text_width(label);
-        draw_text(button.x + std::max(scaled(4), (button.w - tw) / 2), button.y + (button.h + font_px) / 2, label,
+        draw_text(button.x + max(scaled(4), (button.w - tw) / 2), button.y + (button.h + font_px) / 2, label,
                   on ? white : ink);
     }
 
+    // draw one text field.
     void draw_field(const FieldBox& box, bool focused_box) {
         draw_text(box.x - scaled(100), box.y + (box.h + font_px) / 2, box.label, ink);
         fill(box.x, box.y, box.w, box.h, paper);
@@ -893,6 +929,7 @@ private:
         draw_text(box.x + scaled(4), box.y + (box.h + font_px) / 2, *box.value, ink);
     }
 
+    // fit the city into the map rectangle.
     void fit() {
         view.ready = false;
         if (sim == nullptr || sim->city().node_count() == 0 || map.w < 40 || map.h < 40) {
@@ -905,21 +942,21 @@ private:
         double maxy = miny;
         for (int id = 1; id < city.node_count(); ++id) {
             const delivery::CityNode& node = city.node(id);
-            minx = std::min(minx, node.x);
-            maxx = std::max(maxx, node.x);
-            miny = std::min(miny, node.y);
-            maxy = std::max(maxy, node.y);
+            minx = min(minx, node.x);
+            maxx = max(maxx, node.x);
+            miny = min(miny, node.y);
+            maxy = max(maxy, node.y);
         }
-        const double spanx = std::max(1.0, maxx - minx);
-        const double spany = std::max(1.0, maxy - miny);
+        const double spanx = max(1.0, maxx - minx);
+        const double spany = max(1.0, maxy - miny);
         double pad = static_cast<double>(scaled(56));
-        pad = std::min(pad, std::min(static_cast<double>(map.w), static_cast<double>(map.h)) * 0.16);
+        pad = min(pad, min(static_cast<double>(map.w), static_cast<double>(map.h)) * 0.16);
         if (map.w - pad * 2 < 24 || map.h - pad * 2 < 24) {
-            pad = std::min(static_cast<double>(map.w), static_cast<double>(map.h)) / 8.0;
+            pad = min(static_cast<double>(map.w), static_cast<double>(map.h)) / 8.0;
         }
         const int notice_band = (!alert.empty() && GetTickCount() <= alert_until) ? scaled(78) : 0;
-        const double usable_h = std::max(24.0, static_cast<double>(map.h) - notice_band);
-        view.scale = std::min((map.w - pad * 2) / spanx, (usable_h - pad * 2) / spany);
+        const double usable_h = max(24.0, static_cast<double>(map.h) - notice_band);
+        view.scale = min((map.w - pad * 2) / spanx, (usable_h - pad * 2) / spany);
         if (view.scale <= 0) {
             view.scale = 1;
         }
@@ -933,6 +970,7 @@ private:
         view.ready = true;
     }
 
+    // map a city coordinate onto the window.
     Point project_xy(double x, double y) const {
         Point point;
         point.x = view.origin_x + (x - view.minx) * view.scale;
@@ -940,6 +978,7 @@ private:
         return point;
     }
 
+    // draw a road, dotted if it's closed.
     void line_between(Point from, Point to, int width_px, COLORREF pixel, bool dotted) {
         HPEN pen = nullptr;
         if (dotted) {
@@ -958,6 +997,7 @@ private:
         DeleteObject(pen);
     }
 
+    // draw a circle outline.
     void ring(int cx, int cy, int radius, COLORREF pixel, int width_px) {
         HPEN pen = CreatePen(PS_SOLID, width_px, pixel);
         HGDIOBJ old_pen = SelectObject(dc, pen);
@@ -968,6 +1008,7 @@ private:
         DeleteObject(pen);
     }
 
+    // fill a rectangle.
     void fill_circle(int cx, int cy, int radius, COLORREF pixel) {
         HBRUSH brush = CreateSolidBrush(pixel);
         HPEN pen = CreatePen(PS_SOLID, 1, pixel);
@@ -980,17 +1021,19 @@ private:
         DeleteObject(pen);
     }
 
-    void draw_path(const std::vector<int>& path, int width_px, COLORREF pixel) {
+    // draw a truck path on the map.
+    void draw_path(const vector<int>& path, int width_px, COLORREF pixel) {
         if (!view.ready || path.size() < 2) {
             return;
         }
-        for (std::size_t i = 1; i < path.size(); ++i) {
+        for (size_t i = 1; i < path.size(); ++i) {
             const delivery::CityNode& from = sim->city().node(path[i - 1]);
             const delivery::CityNode& to = sim->city().node(path[i]);
             line_between(project_xy(from.x, from.y), project_xy(to.x, to.y), width_px, pixel, false);
         }
     }
 
+    // draw roads, corners, routes, and trucks.
     void draw_map() {
         if (!view.ready || sim == nullptr) {
             draw_text(map.x + scaled(16), map.y + scaled(28), "No city loaded.", muted);
@@ -1018,7 +1061,7 @@ private:
         if (comparison.ready) {
             const delivery::RouteQuote& other =
                 method == delivery::RouteMethod::TwoOpt ? comparison.nearest : comparison.two_opt;
-            draw_path(other.path, std::max(1, scaled(1)), truck_color);
+            draw_path(other.path, max(1, scaled(1)), truck_color);
         }
         for (const delivery::TruckReport& truck : sim->reports()) {
             if (!truck.path.empty()) {
@@ -1088,11 +1131,12 @@ private:
         RestoreDC(dc, saved);
     }
 
+    // draw the selected truck's details.
     void draw_truck_panel() {
-        fill(truck_panel.x + 1, truck_panel.y + 1, truck_panel.w - 2, std::max(scaled(22), font_px + scaled(6)), route);
+        fill(truck_panel.x + 1, truck_panel.y + 1, truck_panel.w - 2, max(scaled(22), font_px + scaled(6)), route);
         draw_text(truck_panel.x + scaled(10), truck_panel.y + font_px, "This truck", white);
         int y = truck_panel.y + font_px + scaled(28);
-        auto line = [this, &y](const std::string& text, COLORREF pixel) {
+        auto line = [this, &y](const string& text, COLORREF pixel) {
             if (y < truck_panel.y + truck_panel.h - scaled(6)) {
                 draw_text(truck_panel.x + scaled(12), y, text, pixel);
             }
@@ -1103,7 +1147,7 @@ private:
             line("Load the demo, or add one on the left.", muted);
             return;
         }
-        const std::vector<delivery::TruckReport> reports = sim->reports();
+        const vector<delivery::TruckReport> reports = sim->reports();
         const delivery::TruckReport* chosen = nullptr;
         for (const delivery::TruckReport& truck : reports) {
             if (truck.id == selected_truck) {
@@ -1118,7 +1162,7 @@ private:
             return;
         }
         fill(truck_panel.x + scaled(12), y - scaled(12), scaled(14), scaled(14), truck_paint(chosen->id));
-        draw_text(truck_panel.x + scaled(32), y, "Truck " + std::to_string(chosen->id), ink);
+        draw_text(truck_panel.x + scaled(32), y, "Truck " + to_string(chosen->id), ink);
         y += row_h;
         if (chosen->waiting) {
             line("Waiting at " + corner(chosen->location) + ".", ink);
@@ -1130,7 +1174,7 @@ private:
         } else {
             line("Idle at " + corner(chosen->location) + ".", ink);
         }
-        line("Holds " + std::to_string(chosen->load_weight) + " of " + std::to_string(chosen->capacity) + ".", ink);
+        line("Holds " + to_string(chosen->load_weight) + " of " + to_string(chosen->capacity) + ".", ink);
         y += scaled(6);
         line("Packages on this truck", route);
         if (chosen->packages_top_to_bottom.empty()) {
@@ -1141,10 +1185,10 @@ private:
             for (const int id : chosen->packages_top_to_bottom) {
                 const delivery::Order* order = sim->orders().find(id);
                 if (order == nullptr) {
-                    line(std::to_string(id), ink);
+                    line(to_string(id), ink);
                     continue;
                 }
-                line(std::to_string(order->tracking_id) + "  " + order->sender + " -> " + order->recipient, ink);
+                line(to_string(order->tracking_id) + "  " + order->sender + " -> " + order->recipient, ink);
                 line("    to " + corner(order->destination), muted);
             }
         }
@@ -1152,15 +1196,15 @@ private:
         line("Route", route);
         line(method == delivery::RouteMethod::TwoOpt ? "Next dispatch uses 2-opt." : "Next dispatch uses nearest.",
              ink);
-        line("Trip cost " + std::to_string(chosen->cost) + " min.", ink);
+        line("Trip cost " + to_string(chosen->cost) + " min.", ink);
         if (!chosen->stops.empty()) {
             line("Stops " + join_ids(chosen->stops), ink);
         }
         const delivery::RouteComparison& comparison = sim->comparison();
         if (comparison.ready) {
-            line("Nearest " + std::to_string(comparison.nearest.cost) + " min", ink);
-            std::ostringstream saved;
-            saved.setf(std::ios::fixed);
+            line("Nearest " + to_string(comparison.nearest.cost) + " min", ink);
+            ostringstream saved;
+            saved.setf(ios::fixed);
             saved.precision(1);
             if (comparison.nearest.cost > 0) {
                 const double percent = (comparison.nearest.cost - comparison.two_opt.cost) * 100.0 /
@@ -1169,11 +1213,12 @@ private:
             } else {
                 saved << "0.0";
             }
-            line("2-opt " + std::to_string(comparison.two_opt.cost) + " min, saved " + saved.str() + "%", ink);
+            line("2-opt " + to_string(comparison.two_opt.cost) + " min, saved " + saved.str() + "%", ink);
         }
     }
 
-    void collect_rows(std::vector<std::string>& rows, std::vector<int>& ids) const {
+    // build the table rows for the current tab.
+    void collect_rows(vector<string>& rows, vector<int>& ids) const {
         rows.clear();
         ids.clear();
         if (sim == nullptr) {
@@ -1186,7 +1231,7 @@ private:
                 if (order == nullptr) {
                     continue;
                 }
-                std::ostringstream line;
+                ostringstream line;
                 line << order->tracking_id << "  " << order->sender << " -> " << order->recipient << "  w"
                      << order->weight << "  p" << order->priority << "  " << corner(order->destination) << "  "
                      << delivery::state_name(order->state);
@@ -1197,7 +1242,7 @@ private:
         }
         if (tab == 1) {
             for (const delivery::TruckReport& truck : sim->reports()) {
-                std::ostringstream line;
+                ostringstream line;
                 line << "Truck " << truck.id << "  cap " << truck.capacity << "  load " << truck.load_weight << "  "
                      << corner(truck.location);
                 if (truck.waiting) {
@@ -1213,19 +1258,20 @@ private:
             return;
         }
         for (const delivery::LogEntry& entry : sim->orders().log()) {
-            std::ostringstream line;
+            ostringstream line;
             line << entry.time << "  " << entry.tracking_id << "  " << kind_name(entry.kind) << "  " << entry.note;
             rows.push_back(line.str());
             ids.push_back(entry.tracking_id);
         }
     }
 
+    // draw the order, truck, or log table.
     void draw_table() {
-        std::vector<std::string> rows;
-        std::vector<int> ids;
+        vector<string> rows;
+        vector<int> ids;
         collect_rows(rows, ids);
-        const int visible = std::max(1, table.h / row_h);
-        const int max_scroll = std::max(0, static_cast<int>(rows.size()) - visible);
+        const int visible = max(1, table.h / row_h);
+        const int max_scroll = max(0, static_cast<int>(rows.size()) - visible);
         if (scroll < 0) {
             scroll = 0;
         }
@@ -1240,28 +1286,29 @@ private:
                 break;
             }
             const int y = table.y + i * row_h;
-            const bool marked = (tab == 0 && ids[static_cast<std::size_t>(index)] == selected_order) ||
-                                (tab == 1 && ids[static_cast<std::size_t>(index)] == selected_truck);
+            const bool marked = (tab == 0 && ids[static_cast<size_t>(index)] == selected_order) ||
+                                (tab == 1 && ids[static_cast<size_t>(index)] == selected_truck);
             if (marked) {
                 fill(table.x, y, table.w, row_h, select_bg);
             }
-            draw_text(table.x + scaled(6), y + font_px, rows[static_cast<std::size_t>(index)], ink);
+            draw_text(table.x + scaled(6), y + font_px, rows[static_cast<size_t>(index)], ink);
         }
         RestoreDC(dc, saved);
     }
 
+    // select the row that was clicked.
     void click_table(int py) {
-        std::vector<std::string> rows;
-        std::vector<int> ids;
+        vector<string> rows;
+        vector<int> ids;
         collect_rows(rows, ids);
         const int index = scroll + (py - table.y) / row_h;
         if (index < 0 || index >= static_cast<int>(ids.size())) {
             return;
         }
         if (tab == 0) {
-            selected_order = ids[static_cast<std::size_t>(index)];
+            selected_order = ids[static_cast<size_t>(index)];
         } else if (tab == 1) {
-            selected_truck = ids[static_cast<std::size_t>(index)];
+            selected_truck = ids[static_cast<size_t>(index)];
         }
     }
 
@@ -1271,6 +1318,7 @@ private:
         int road_to = -1;
     };
 
+    // figure out whether a map click hit a corner, a road, or a truck.
     MapPick pick_map(int px, int py) const {
         MapPick pick;
         if (!view.ready || sim == nullptr || !map.contains(px, py)) {
@@ -1283,7 +1331,7 @@ private:
         for (int id = 0; id < count; ++id) {
             const delivery::CityNode& node = city.node(id);
             const Point point = project_xy(node.x, node.y);
-            const double distance = std::hypot(px - point.x, py - point.y);
+            const double distance = hypot(px - point.x, py - point.y);
             const double reach = id == sim->depot_id() ? static_cast<double>(scaled(12)) : static_cast<double>(scaled(9));
             if (distance <= reach && distance < best_node_distance) {
                 best_node_distance = distance;
@@ -1319,11 +1367,12 @@ private:
         return pick;
     }
 
+    // select a truck or toggle the clicked road.
     void click_map(int px, int py) {
         const MapPick pick = pick_map(px, py);
         if (pick.node >= 0) {
             picked = pick.node;
-            destination = std::to_string(pick.node);
+            destination = to_string(pick.node);
             notify("Destination is " + corner(pick.node) + ".");
             return;
         }
@@ -1332,6 +1381,7 @@ private:
         }
     }
 
+    // a stable color for one truck id.
     COLORREF truck_paint(int id) const {
         static const COLORREF colors[] = {RGB(138, 90, 18), RGB(44, 82, 116), RGB(58, 110, 78),
                                           RGB(166, 84, 58), RGB(98, 72, 130), RGB(42, 108, 118)};
@@ -1339,6 +1389,7 @@ private:
         return colors[index];
     }
 
+    // draw the little truck marker.
     void draw_truck_icon(int cx, int cy, COLORREF color, bool selected) {
         const int extra = selected ? scaled(2) : 0;
         if (selected) {
@@ -1351,31 +1402,33 @@ private:
         fill_circle(cx + scaled(7), cy + scaled(5), scaled(3) + extra / 2, ink);
     }
 
-    void notify(const std::string& text) {
+    // show a short message on the map.
+    void notify(const string& text) {
         status = text;
         alert = text;
         alert_until = GetTickCount() + 5200;
     }
 
+    // draw that message box.
     void draw_alert() {
         if (alert.empty() || GetTickCount() > alert_until) {
             return;
         }
-        const int box_w = std::min(std::max(scaled(268), map.w / 3), std::max(scaled(180), map.w - scaled(24)));
-        std::vector<std::string> lines;
-        std::string rest = alert;
-        const int wrap_w = std::max(scaled(80), box_w - scaled(36));
+        const int box_w = min(max(scaled(268), map.w / 3), max(scaled(180), map.w - scaled(24)));
+        vector<string> lines;
+        string rest = alert;
+        const int wrap_w = max(scaled(80), box_w - scaled(36));
         while (!rest.empty()) {
             if (text_width(rest.c_str()) <= wrap_w) {
                 lines.push_back(rest);
                 break;
             }
-            std::size_t cut = rest.size();
+            size_t cut = rest.size();
             while (cut > 1 && text_width(rest.substr(0, cut).c_str()) > wrap_w) {
                 --cut;
             }
-            const std::size_t space = rest.rfind(' ', cut);
-            if (space != std::string::npos && space >= 8) {
+            const size_t space = rest.rfind(' ', cut);
+            if (space != string::npos && space >= 8) {
                 cut = space;
             }
             lines.push_back(rest.substr(0, cut));
@@ -1400,12 +1453,13 @@ private:
         stroke(x, y, box_w, box_h, stripe);
         draw_text(x + scaled(18), y + font_px + scaled(4), "Notice", stripe);
         int text_y = y + font_px + scaled(24);
-        for (const std::string& line : lines) {
+        for (const string& line : lines) {
             draw_text(x + scaled(18), text_y, line, ink);
             text_y += row_h;
         }
     }
 
+    // close or reopen the clicked road and reroute.
     void toggle_road(int from, int to) {
         bool open = true;
         for (const delivery::Road& road : sim->city().roads_from(from)) {
@@ -1415,36 +1469,39 @@ private:
         }
         try {
             sim->set_road_open(from, to, !open);
-        } catch (const std::exception& ex) {
+        } catch (const exception& ex) {
             notify(ex.what());
             return;
         }
-        notify(std::string(open ? "Closed" : "Opened") + " the road from " + corner(from) + " to " + corner(to) +
+        notify(string(open ? "Closed" : "Opened") + " the road from " + corner(from) + " to " + corner(to) +
                ".");
     }
 
-    std::string corner(int id) const {
+    // name of a corner, or its id if it has no name.
+    string corner(int id) const {
         if (sim == nullptr) {
-            return std::to_string(id);
+            return to_string(id);
         }
         try {
             return sim->city().node(id).name;
-        } catch (const std::exception&) {
-            return std::to_string(id);
+        } catch (const exception&) {
+            return to_string(id);
         }
     }
 
-    int number_of(const std::string& text, int fallback) const {
+    // parse a field, or use the fallback.
+    int number_of(const string& text, int fallback) const {
         if (text.empty()) {
             return fallback;
         }
         try {
-            return std::stoi(text);
-        } catch (const std::exception&) {
+            return stoi(text);
+        } catch (const exception&) {
             return fallback;
         }
     }
 
+    // snapshot of where the trucks are, used to know when to redraw.
     Motion motion() const {
         Motion result;
         if (sim == nullptr) {
@@ -1461,6 +1518,7 @@ private:
         return result;
     }
 
+    // update the status line.
     void describe(const char* word) {
         if (sim == nullptr) {
             notify("Load a map first.");
@@ -1492,7 +1550,7 @@ private:
             }
         }
         const Motion now = motion();
-        std::ostringstream out;
+        ostringstream out;
         out << "Time " << sim->time() << " | " << word << " " << now.driving << " | Delivered " << delivered
             << ", in transit " << transit << ", pending " << pending;
         if (delayed > 0) {
@@ -1501,14 +1559,15 @@ private:
         status = out.str();
     }
 
+    // load the built-in ten-corner city.
     void load_demo() {
         playing = false;
-        const int truck_capacity = std::max(1, number_of(capacity, 10));
-        auto next = std::make_unique<delivery::Simulation>(delivery::CityGraph::from_text(delivery::kDemoMap), 0);
+        const int truck_capacity = max(1, number_of(capacity, 10));
+        auto next = make_unique<delivery::Simulation>(delivery::CityGraph::from_text(delivery::kDemoMap), 0);
         next->set_route_method(method);
         next->add_truck(truck_capacity);
         next->load_orders_text(delivery::kDemoOrders);
-        sim = std::move(next);
+        sim = move(next);
         recipe = Recipe::Demo;
         selected_truck = 1;
         selected_order = 0;
@@ -1516,25 +1575,27 @@ private:
         notify("Loaded the demo. 10 corners, 5 orders, one truck.");
     }
 
+    // generate a city from the seed fields and load it.
     void generate() {
         playing = false;
-        const auto city = delivery::generate_city(static_cast<std::uint32_t>(std::max(0, number_of(seed, 7))),
+        const auto city = delivery::generate_city(static_cast<uint32_t>(max(0, number_of(seed, 7))),
                                                   number_of(nodes, 50), number_of(orders, 20));
-        auto next = std::make_unique<delivery::Simulation>(delivery::CityGraph::from_text(city.map_text), 0);
+        auto next = make_unique<delivery::Simulation>(delivery::CityGraph::from_text(city.map_text), 0);
         next->set_route_method(method);
-        next->add_truck(std::max(1, number_of(capacity, 10)));
+        next->add_truck(max(1, number_of(capacity, 10)));
         if (!city.orders_text.empty()) {
             next->load_orders_text(city.orders_text);
         }
-        sim = std::move(next);
+        sim = move(next);
         recipe = Recipe::Generated;
         selected_truck = 1;
         selected_order = 0;
         scroll = 0;
-        notify("Generated " + std::to_string(city.nodes) + " corners and " + std::to_string(city.orders) +
+        notify("Generated " + to_string(city.nodes) + " corners and " + to_string(city.orders) +
                " orders.");
     }
 
+    // perform one gui action.
     void run(Act act) {
         try {
             switch (act) {
@@ -1548,9 +1609,9 @@ private:
                 if (sim == nullptr) {
                     notify("Load a map first.");
                 } else {
-                    const int truck_capacity = std::max(1, number_of(capacity, 10));
+                    const int truck_capacity = max(1, number_of(capacity, 10));
                     sim->add_truck(truck_capacity);
-                    notify("Added a truck of capacity " + std::to_string(truck_capacity) + ".");
+                    notify("Added a truck of capacity " + to_string(truck_capacity) + ".");
                 }
                 break;
             case Act::Order:
@@ -1558,11 +1619,11 @@ private:
                     notify("Load a map first.");
                 } else {
                     const int dest = destination.empty() ? picked : number_of(destination, picked);
-                    const int id = sim->accept_order(sender, recipient, std::max(1, number_of(weight, 1)),
-                                                     std::max(0, number_of(priority, 0)), dest);
+                    const int id = sim->accept_order(sender, recipient, max(1, number_of(weight, 1)),
+                                                     max(0, number_of(priority, 0)), dest);
                     selected_order = id;
                     tab = 0;
-                    notify("Added package " + std::to_string(id) + ". It waits until you dispatch.");
+                    notify("Added package " + to_string(id) + ". It waits until you dispatch.");
                 }
                 break;
             case Act::Dispatch:
@@ -1634,8 +1695,8 @@ private:
                         selected_order = order->tracking_id;
                         tab = 0;
                         scroll = 0;
-                        notify(std::string(delivery::state_name(order->state)) + " package " +
-                               std::to_string(order->tracking_id) + " from " + order->sender + " to " +
+                        notify(string(delivery::state_name(order->state)) + " package " +
+                               to_string(order->tracking_id) + " from " + order->sender + " to " +
                                order->recipient + ".");
                     }
                 }
@@ -1653,7 +1714,7 @@ private:
                 scroll = 0;
                 break;
             }
-        } catch (const std::exception& ex) {
+        } catch (const exception& ex) {
             playing = false;
             notify(ex.what());
         }
@@ -1683,24 +1744,24 @@ private:
     int selected_order = 0;
     Recipe recipe = Recipe::Empty;
     delivery::RouteMethod method = delivery::RouteMethod::NearestNeighbour;
-    std::unique_ptr<delivery::Simulation> sim;
-    std::string status;
-    std::string alert;
+    unique_ptr<delivery::Simulation> sim;
+    string status;
+    string alert;
     DWORD alert_until = 0;
-    std::string sender = "Ada";
-    std::string recipient = "Bob";
-    std::string weight = "2";
-    std::string priority = "0";
-    std::string destination;
-    std::string seed = "7";
-    std::string nodes = "50";
-    std::string orders = "20";
-    std::string capacity = "10";
-    std::string find_id;
-    std::vector<Button> buttons;
-    std::vector<FieldBox> fields;
-    std::vector<Section> sections;
-    std::vector<HitRow> truck_rows;
+    string sender = "Ada";
+    string recipient = "Bob";
+    string weight = "2";
+    string priority = "0";
+    string destination;
+    string seed = "7";
+    string nodes = "50";
+    string orders = "20";
+    string capacity = "10";
+    string find_id;
+    vector<Button> buttons;
+    vector<FieldBox> fields;
+    vector<Section> sections;
+    vector<HitRow> truck_rows;
     int side_width = 304;
     int right_width = 330;
     Rect map;
@@ -1724,6 +1785,7 @@ private:
 
 Desk* active_desk = nullptr;
 
+// start or stop the animation timer.
 void sync_timer(HWND hwnd) {
     KillTimer(hwnd, 1);
     if (active_desk != nullptr && active_desk->playing) {
@@ -1731,6 +1793,7 @@ void sync_timer(HWND hwnd) {
     }
 }
 
+// windows message handler.
 LRESULT CALLBACK window_proc(HWND hwnd, UINT message, WPARAM wparam, LPARAM lparam) {
     switch (message) {
     case WM_CREATE: {
@@ -1843,6 +1906,7 @@ LRESULT CALLBACK window_proc(HWND hwnd, UINT message, WPARAM wparam, LPARAM lpar
 
 }  // namespace
 
+// create the window and run the message loop.
 int WINAPI WinMain(HINSTANCE instance, HINSTANCE, LPSTR, int show) {
     enable_dpi_awareness();
     Desk desk;
@@ -1855,10 +1919,10 @@ int WINAPI WinMain(HINSTANCE instance, HINSTANCE, LPSTR, int show) {
     RegisterClassA(&window_class);
 
     const RECT work = work_area_for(nullptr);
-    const int work_w = std::max(800, static_cast<int>(work.right - work.left));
-    const int work_h = std::max(600, static_cast<int>(work.bottom - work.top));
-    const int win_w = std::min(work_w, std::max(960, work_w * 92 / 100));
-    const int win_h = std::min(work_h, std::max(640, work_h * 92 / 100));
+    const int work_w = max(800, static_cast<int>(work.right - work.left));
+    const int work_h = max(600, static_cast<int>(work.bottom - work.top));
+    const int win_w = min(work_w, max(960, work_w * 92 / 100));
+    const int win_h = min(work_h, max(640, work_h * 92 / 100));
     const int win_x = work.left + (work_w - win_w) / 2;
     const int win_y = work.top + (work_h - win_h) / 2;
 

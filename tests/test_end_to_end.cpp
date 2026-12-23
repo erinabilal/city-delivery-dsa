@@ -3,6 +3,9 @@
 #include "samples.hpp"
 #include "simulation.hpp"
 
+
+using namespace std;
+// an order is created, carried, and delivered.
 TEST_CASE("an order is created, carried, and delivered") {
     delivery::Simulation sim(delivery::CityGraph::from_text(delivery::kDemoMap), 0);
     sim.add_truck(10);

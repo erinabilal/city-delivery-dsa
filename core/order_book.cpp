@@ -10,78 +10,87 @@
 #include <utility>
 #include <vector>
 
+
+using namespace std;
 namespace delivery {
 namespace {
 
-[[noreturn]] void fail_order(int line, const std::string& message) {
+// throw an order error, with a line number when we have one.
+[[noreturn]] void fail_order(int line, const string& message) {
     if (line > 0) {
-        throw std::runtime_error("Order line " + std::to_string(line) + ": " + message);
+        throw runtime_error("Order line " + to_string(line) + ": " + message);
     }
-    throw std::runtime_error(message);
+    throw runtime_error(message);
 }
 
-void trim(std::string& text) {
-    std::size_t begin = 0;
+// cut spaces off both ends.
+void trim(string& text) {
+    size_t begin = 0;
     while (begin < text.size() &&
-           std::isspace(static_cast<unsigned char>(text[begin])) != 0) {
+           isspace(static_cast<unsigned char>(text[begin])) != 0) {
         ++begin;
     }
-    std::size_t end = text.size();
+    size_t end = text.size();
     while (end > begin &&
-           std::isspace(static_cast<unsigned char>(text[end - 1])) != 0) {
+           isspace(static_cast<unsigned char>(text[end - 1])) != 0) {
         --end;
     }
     text = text.substr(begin, end - begin);
 }
 
-bool blank(const std::string& text) {
+// true if the line is empty or only spaces.
+bool blank(const string& text) {
     for (char ch : text) {
-        if (std::isspace(static_cast<unsigned char>(ch)) == 0) {
+        if (isspace(static_cast<unsigned char>(ch)) == 0) {
             return false;
         }
     }
     return true;
 }
 
-bool parse_i32(const std::string& token, int& out) {
+// read a whole integer token.
+bool parse_i32(const string& token, int& out) {
     if (token.empty()) {
         return false;
     }
     try {
-        std::size_t used = 0;
-        const long long value = std::stoll(token, &used, 10);
+        size_t used = 0;
+        const long long value = stoll(token, &used, 10);
         if (used != token.size()) {
             return false;
         }
-        if (value < std::numeric_limits<int>::min() || value > std::numeric_limits<int>::max()) {
+        if (value < numeric_limits<int>::min() || value > numeric_limits<int>::max()) {
             return false;
         }
         out = static_cast<int>(value);
         return true;
-    } catch (const std::exception&) {
+    } catch (const exception&) {
         return false;
     }
 }
 
 }  // namespace
 
+// remember the city and check that the depot id exists.
 OrderBook::OrderBook(const CityGraph& city, int depot_id) : city_(&city), depot_id_(depot_id) {
     if (depot_id < 0 || depot_id >= city.node_count()) {
-        throw std::out_of_range("Depot id " + std::to_string(depot_id) + " is not in the map");
+        throw out_of_range("Depot id " + to_string(depot_id) + " is not in the map");
     }
 }
 
+// move the clock forward. going backwards is refused.
 void OrderBook::set_time(int time) {
     if (time < time_) {
-        throw std::runtime_error("Simulation time cannot move backwards");
+        throw runtime_error("Simulation time cannot move backwards");
     }
     time_ = time;
 }
 
-OrderBook::Fields OrderBook::validate(const std::string& sender, const std::string& recipient, int weight,
+// trim names, check weight and destination, then bfs from the depot.
+OrderBook::Fields OrderBook::validate(const string& sender, const string& recipient, int weight,
                                       int priority, int destination, int line) const {
-    std::string clean_sender = sender;
-    std::string clean_recipient = recipient;
+    string clean_sender = sender;
+    string clean_recipient = recipient;
     trim(clean_sender);
     trim(clean_recipient);
     if (clean_sender.empty()) {
@@ -103,21 +112,22 @@ OrderBook::Fields OrderBook::validate(const std::string& sender, const std::stri
         fail_order(line, "destination is not reachable from the depot");
     }
     Fields fields;
-    fields.sender = std::move(clean_sender);
-    fields.recipient = std::move(clean_recipient);
+    fields.sender = move(clean_sender);
+    fields.recipient = move(clean_recipient);
     fields.weight = weight;
     fields.priority = priority;
     fields.destination = destination;
     return fields;
 }
 
-OrderBook::Fields OrderBook::parse_line(const std::string& line, int line_number) const {
-    std::vector<std::string> parts;
-    std::string part;
-    std::istringstream row(line);
-    while (std::getline(row, part, ',')) {
+// expect sender,recipient,weight,priority,destination.
+OrderBook::Fields OrderBook::parse_line(const string& line, int line_number) const {
+    vector<string> parts;
+    string part;
+    istringstream row(line);
+    while (getline(row, part, ',')) {
         trim(part);
-        parts.push_back(std::move(part));
+        parts.push_back(move(part));
     }
     if (parts.size() != 5) {
         fail_order(line_number, "expected sender, recipient, weight, priority, destination");
@@ -132,6 +142,7 @@ OrderBook::Fields OrderBook::parse_line(const std::string& line, int line_number
     return validate(parts[0], parts[1], weight, priority, destination, line_number);
 }
 
+// give the order the next id, store it in the avl tree, and queue it.
 int OrderBook::insert(const Fields& fields) {
     Order order;
     order.tracking_id = next_id_;
@@ -149,7 +160,7 @@ int OrderBook::insert(const Fields& fields) {
 
     const int id = order.tracking_id;
     if (!orders_.insert(id, order)) {
-        throw std::logic_error("tracking id already exists");
+        throw logic_error("tracking id already exists");
     }
     ++next_id_;
     if (order.express) {
@@ -161,22 +172,25 @@ int OrderBook::insert(const Fields& fields) {
     return id;
 }
 
-void OrderBook::append_log(int tracking_id, LogKind kind, const std::string& note) {
+// add one log entry at the back of the linked list.
+void OrderBook::append_log(int tracking_id, LogKind kind, const string& note) {
     log_.push_back(LogEntry{time_, tracking_id, kind, note});
 }
 
-int OrderBook::accept(const std::string& sender, const std::string& recipient, int weight, int priority,
+// validate, then insert. returns the new tracking id.
+int OrderBook::accept(const string& sender, const string& recipient, int weight, int priority,
                       int destination) {
     const Fields fields = validate(sender, recipient, weight, priority, destination, 0);
     return insert(fields);
 }
 
-void OrderBook::load_text(const std::string& text) {
-    std::vector<Fields> batch;
-    std::istringstream in(text);
-    std::string line;
+// parse every line first, then insert the batch only if all of them are fine.
+void OrderBook::load_text(const string& text) {
+    vector<Fields> batch;
+    istringstream in(text);
+    string line;
     int line_number = 0;
-    while (std::getline(in, line)) {
+    while (getline(in, line)) {
         ++line_number;
         if (!line.empty() && line.back() == '\r') {
             line.pop_back();
@@ -191,24 +205,28 @@ void OrderBook::load_text(const std::string& text) {
     }
 }
 
-void OrderBook::load_file(const std::string& path) {
-    std::ifstream in(path);
+// read the file into a string and load that.
+void OrderBook::load_file(const string& path) {
+    ifstream in(path);
     if (!in) {
-        throw std::runtime_error("Cannot open order file: " + path);
+        throw runtime_error("Cannot open order file: " + path);
     }
-    std::ostringstream buffer;
+    ostringstream buffer;
     buffer << in.rdbuf();
     load_text(buffer.str());
 }
 
+// avl lookup by tracking id.
 const Order* OrderBook::find(int tracking_id) const {
     return orders_.find(tracking_id);
 }
 
+// something is waiting if either line is non-empty.
 bool OrderBook::has_waiting() const {
     return !express_.empty() || !normal_.empty();
 }
 
+// express heap first, otherwise the front of the normal queue.
 const Order* OrderBook::peek_next() const {
     if (!express_.empty()) {
         return find(express_.top().tracking_id);
@@ -219,54 +237,58 @@ const Order* OrderBook::peek_next() const {
     return nullptr;
 }
 
+// pending becomes in transit, and the time is logged.
 void OrderBook::mark_in_transit(int tracking_id, int time) {
     Order* order = orders_.find(tracking_id);
     if (order == nullptr) {
-        throw std::runtime_error("Unknown tracking id " + std::to_string(tracking_id));
+        throw runtime_error("Unknown tracking id " + to_string(tracking_id));
     }
     if (order->state != PackageState::Pending) {
-        throw std::runtime_error("Order " + std::to_string(tracking_id) + " is not pending");
+        throw runtime_error("Order " + to_string(tracking_id) + " is not pending");
     }
     order->state = PackageState::InTransit;
     order->in_transit_at = time;
     append_log(tracking_id, LogKind::InTransit, "in transit");
 }
 
+// in transit or delayed becomes delivered.
 void OrderBook::mark_delivered(int tracking_id, int time) {
     Order* order = orders_.find(tracking_id);
     if (order == nullptr) {
-        throw std::runtime_error("Unknown tracking id " + std::to_string(tracking_id));
+        throw runtime_error("Unknown tracking id " + to_string(tracking_id));
     }
     if (order->state != PackageState::InTransit && order->state != PackageState::Delayed) {
-        throw std::runtime_error("Order " + std::to_string(tracking_id) + " is not in transit");
+        throw runtime_error("Order " + to_string(tracking_id) + " is not in transit");
     }
     order->state = PackageState::Delivered;
     order->delivered_at = time;
     append_log(tracking_id, LogKind::Delivered, "delivered");
 }
 
+// mark a package delayed and log it.
 void OrderBook::mark_delayed(int tracking_id) {
     Order* order = orders_.find(tracking_id);
     if (order == nullptr) {
-        throw std::runtime_error("Unknown tracking id " + std::to_string(tracking_id));
+        throw runtime_error("Unknown tracking id " + to_string(tracking_id));
     }
     if (order->state == PackageState::Delayed) {
         return;
     }
     if (order->state != PackageState::InTransit) {
-        throw std::runtime_error("Order " + std::to_string(tracking_id) + " is not in transit");
+        throw runtime_error("Order " + to_string(tracking_id) + " is not in transit");
     }
     order->state = PackageState::Delayed;
     append_log(tracking_id, LogKind::Delayed, "delayed");
 }
 
+// take the package off the truck and put the order back in line.
 void OrderBook::return_pending(int tracking_id) {
     Order* order = orders_.find(tracking_id);
     if (order == nullptr) {
-        throw std::runtime_error("Unknown tracking id " + std::to_string(tracking_id));
+        throw runtime_error("Unknown tracking id " + to_string(tracking_id));
     }
     if (order->state == PackageState::Delivered) {
-        throw std::runtime_error("Order " + std::to_string(tracking_id) + " is already delivered");
+        throw runtime_error("Order " + to_string(tracking_id) + " is already delivered");
     }
     if (order->state != PackageState::Pending) {
         order->state = PackageState::Pending;
@@ -275,10 +297,12 @@ void OrderBook::return_pending(int tracking_id) {
     requeue(tracking_id);
 }
 
-void OrderBook::log_event(int tracking_id, LogKind kind, const std::string& note) {
+// write a custom log line, used when a route changes.
+void OrderBook::log_event(int tracking_id, LogKind kind, const string& note) {
     append_log(tracking_id, kind, note);
 }
 
+// pop the next waiting id. express before normal.
 int OrderBook::take_next() {
     int id = 0;
     const char* note = "normal";
@@ -288,22 +312,23 @@ int OrderBook::take_next() {
     } else if (!normal_.empty()) {
         id = normal_.pop();
     } else {
-        throw std::runtime_error("No orders are waiting");
+        throw runtime_error("No orders are waiting");
     }
     if (find(id) == nullptr) {
-        throw std::logic_error("waiting order is missing from the tracking tree");
+        throw logic_error("waiting order is missing from the tracking tree");
     }
     append_log(id, LogKind::Selected, note);
     return id;
 }
 
+// put a pending order back so a failed route doesn't drop it.
 void OrderBook::requeue(int tracking_id) {
     Order* order = orders_.find(tracking_id);
     if (order == nullptr) {
-        throw std::runtime_error("Unknown tracking id " + std::to_string(tracking_id));
+        throw runtime_error("Unknown tracking id " + to_string(tracking_id));
     }
     if (order->state != PackageState::Pending) {
-        throw std::runtime_error("Order " + std::to_string(tracking_id) + " is not pending");
+        throw runtime_error("Order " + to_string(tracking_id) + " is not pending");
     }
     if (order->express) {
         express_.push(ExpressKey{order->priority, order->arrival_number, order->tracking_id});
@@ -314,7 +339,7 @@ void OrderBook::requeue(int tracking_id) {
     while (!normal_.empty()) {
         line.push(normal_.pop());
     }
-    normal_ = std::move(line);
+    normal_ = move(line);
 }
 
 }  // namespace delivery

@@ -1,8 +1,10 @@
 #pragma once
 
+using namespace std;
+
 namespace delivery {
 
-// The ten-corner city used by the tests and the Load demo button.
+// the ten-corner city used by the tests and the load demo button.
 inline constexpr const char* kDemoMap = R"(10 15
 0 0 0 Depot
 1 2 0 Old Town

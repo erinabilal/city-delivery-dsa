@@ -11,6 +11,8 @@
 #include <utility>
 #include <vector>
 
+
+using namespace std;
 namespace {
 
 struct MoveOnly {
@@ -25,10 +27,11 @@ struct MoveOnly {
 };
 
 struct MoveOnlyLess {
+    // custom rank used by the heap test.
     bool operator()(const MoveOnly& a, const MoveOnly& b) const { return a.value < b.value; }
 };
 
-// Smaller priority ranks lower. Equal priority: the later arrival ranks lower,
+// smaller priority ranks lower. equal priority: the later arrival ranks lower,
 // so the earlier one reaches the top first.
 struct Job {
     int priority;
@@ -37,6 +40,7 @@ struct Job {
 };
 
 struct HigherPriorityFirst {
+    // custom rank used by the heap test.
     bool operator()(const Job& a, const Job& b) const {
         if (a.priority != b.priority) {
             return a.priority < b.priority;
@@ -47,15 +51,17 @@ struct HigherPriorityFirst {
 
 }  // namespace
 
+// binary heap starts empty.
 TEST_CASE("binary heap starts empty") {
     delivery::BinaryHeap<int> heap;
     CHECK(heap.empty());
     CHECK(heap.size() == 0);
     CHECK(heap.is_valid());
-    CHECK_THROWS_AS(heap.pop(), std::out_of_range);
-    CHECK_THROWS_AS(heap.top(), std::out_of_range);
+    CHECK_THROWS_AS(heap.pop(), out_of_range);
+    CHECK_THROWS_AS(heap.top(), out_of_range);
 }
 
+// binary heap pops the greatest element first.
 TEST_CASE("binary heap pops the greatest element first") {
     delivery::BinaryHeap<int> heap;
     heap.push(5);
@@ -67,8 +73,8 @@ TEST_CASE("binary heap pops the greatest element first") {
     CHECK(heap.is_valid());
     CHECK(heap.top() == 5);
 
-    const std::vector<int> expected{5, 5, 4, 3, 2, 1};
-    std::vector<int> popped;
+    const vector<int> expected{5, 5, 4, 3, 2, 1};
+    vector<int> popped;
     while (!heap.empty()) {
         CHECK(heap.is_valid());
         popped.push_back(heap.pop());
@@ -77,8 +83,9 @@ TEST_CASE("binary heap pops the greatest element first") {
     CHECK(heap.is_valid());
 }
 
+// binary heap follows a custom comparator.
 TEST_CASE("binary heap follows a custom comparator") {
-    delivery::BinaryHeap<int, std::greater<int>> min_heap;
+    delivery::BinaryHeap<int, greater<int>> min_heap;
     for (int value : {4, 1, 3, 2}) {
         min_heap.push(value);
     }
@@ -99,11 +106,12 @@ TEST_CASE("binary heap follows a custom comparator") {
     CHECK(jobs.pop().id == 10);
 }
 
+// binary heap stays ordered across random pushes.
 TEST_CASE("binary heap stays ordered across random pushes") {
-    std::vector<int> values(1000);
-    std::iota(values.begin(), values.end(), 0);
-    std::mt19937 rng(42);
-    std::shuffle(values.begin(), values.end(), rng);
+    vector<int> values(1000);
+    iota(values.begin(), values.end(), 0);
+    mt19937 rng(42);
+    shuffle(values.begin(), values.end(), rng);
 
     delivery::BinaryHeap<int> heap;
     for (int value : values) {
@@ -121,6 +129,7 @@ TEST_CASE("binary heap stays ordered across random pushes") {
     }
 }
 
+// binary heap moves move-only values.
 TEST_CASE("binary heap moves move-only values") {
     delivery::BinaryHeap<MoveOnly, MoveOnlyLess> heap;
     heap.push(MoveOnly{2});
@@ -130,7 +139,7 @@ TEST_CASE("binary heap moves move-only values") {
     CHECK(heap.pop().value == 9);
     CHECK(heap.pop().value == 4);
 
-    delivery::BinaryHeap<MoveOnly, MoveOnlyLess> moved = std::move(heap);
+    delivery::BinaryHeap<MoveOnly, MoveOnlyLess> moved = move(heap);
     CHECK(heap.empty());
     CHECK(moved.pop().value == 2);
     heap.push(MoveOnly{1});
